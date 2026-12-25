@@ -11,8 +11,8 @@ package main
 import (
 	"strings"
 
-	"github.com/bedrock-bedrock/entity/behavior"
-	"github.com/bedrock-bedrock/entity/goal"
+	"github.com/helix-bedrock/entity/behavior"
+	"github.com/helix-bedrock/entity/goal"
 )
 
 func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
@@ -34,8 +34,16 @@ func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
 	}
 	if beh == "ranged" || is("pillager", "witch", "drowned", "piglin",
 		"creeper", "spider", "cave_spider") {
-		add(4, behavior.NewMoveTowardsTarget(w, m,
-			behavior.DefaultMoveTowardsTarget()))
+		// DefaultMoveTowardsTarget has WithinRadius 0, which
+		// only starts on a target at the mob's exact position:
+		// the goal never ran. Vanilla species JSON sets a
+		// real radius (creeper/spider 32, ranged 16).
+		cfg := behavior.DefaultMoveTowardsTarget()
+		cfg.WithinRadius = 16
+		if is("creeper", "spider", "cave_spider") {
+			cfg.WithinRadius = 32
+		}
+		add(4, behavior.NewMoveTowardsTarget(w, m, cfg))
 	}
 	if is("horse", "donkey", "mule", "llama", "trader_llama", "camel",
 		"pig", "strider", "skeleton_horse", "zombie_horse") {
@@ -235,11 +243,13 @@ func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
 		add(5, behavior.NewMakeLove(w, m))
 		add(5, behavior.NewReceiveLove(w, m))
 	}
-	// find_cover: villagers/piglins seek shelter in rain;
-	// undead already flee sun.
-	if is("villager", "wandering_trader", "piglin", "enderman") {
-		add(4, behavior.NewFindCover(w, m, behavior.DefaultFindCover()))
-	}
+	// No find_cover assignment: it was given to villagers/
+	// traders/piglins/endermen, but its CanUse is simply
+	// "under open sky with a covered spot nearby", so a
+	// villager in clear daylight spent forever seeking
+	// cover and never strolled/worked (probe: FindCover
+	// running 300/300 ticks, 0 movement). Rain shelter is
+	// move_indoors/hide, which villagers already carry.
 	if is("zombie", "husk", "drowned", "zombie_villager", "ravager",
 		"silverfish", "endermite") {
 		add(5, behavior.NewStompEgg(w, m, behavior.DefaultStompEgg()))
@@ -251,7 +261,9 @@ func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
 			behavior.DefaultDefendVillage()))
 	}
 	if is("ravager") {
-		add(2, behavior.NewHoldGround(w, m, behavior.DefaultHoldGround()))
+		// HoldGround at prio 2 blocked melee (prio 3) forever
+		// beyond its 10-block radius: ravager froze at range.
+		add(4, behavior.NewHoldGround(w, m, behavior.DefaultHoldGround()))
 		add(3, behavior.NewKnockbackRoar(w, m,
 			behavior.DefaultKnockbackRoar()))
 		add(3, behavior.NewMeleeBox(w, m, behavior.DefaultMeleeBox()))
@@ -431,7 +443,13 @@ func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
 
 	// ---- warden ----
 	if is("warden") {
-		add(1, behavior.NewEmerge(w, m, behavior.DefaultEmerge()))
+		// Emerge is a spawn component-group goal in vanilla;
+		// always-on it re-ran 100 of every 110 ticks and the
+		// warden never hunted. Huge cooldown = emerge once
+		// per entry, then hunt.
+		emerge := behavior.DefaultEmerge()
+		emerge.Cooldown = 60000 // uint16-truncated in the goal; 1<<30 became 0
+		add(1, behavior.NewEmerge(w, m, emerge))
 		add(2, behavior.NewRoar(w, m, behavior.DefaultRoar()))
 		add(5, behavior.NewSniff(w, m, behavior.DefaultSniff()))
 		add(4, behavior.NewInvestigate(w, m,
@@ -465,7 +483,7 @@ func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
 		add(5, behavior.NewWork(w, m, behavior.DefaultWork()))
 		add(2, behavior.NewTradeWithPlayer(w, m,
 			behavior.DefaultTradeWithPlayer()))
-		add(6, behavior.NewCelebrate(w, m, behavior.DefaultCelebrate()))
+		// Celebrate removed: raid-end only, froze villagers (see golem note).
 		if m.snap.Profession == "farmer" || kind == "villager" {
 			add(5, behavior.NewWorkComposter(w, m,
 				behavior.DefaultWorkComposter()))
@@ -484,7 +502,10 @@ func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
 			behavior.DefaultOfferFlower()))
 		add(6, behavior.NewMoveThroughVillage(w, m,
 			behavior.DefaultMoveThroughVillage()))
-		add(6, behavior.NewCelebrate(w, m, behavior.DefaultCelebrate()))
+		// No always-on Celebrate: it is a raid-end component
+		// group goal whose CanUse is always true without a
+		// target; at prio 6 with move flags it froze the
+		// golem (and villager) for 600 ticks at a time.
 	}
 	if is("villager") && m.snap.Baby {
 		add(6, behavior.NewTakeFlower(w, m, behavior.DefaultTakeFlower()))
@@ -493,10 +514,10 @@ func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
 	if is("rabbit") {
 		add(5, behavior.NewRaidGarden(w, m, behavior.DefaultRaidGarden()))
 	}
-	if is("villager", "wandering_trader", "iron_golem", "cat") {
-		add(7, behavior.NewCelebrateSurvive(w, m,
-			behavior.DefaultCelebrateSurvive()))
-	}
+	// CelebrateSurvive removed for the same reason: its
+	// CanUse is unconditionally true (raid-end component
+	// group), so villagers/golems/cats set off fireworks
+	// forever. No raid-won event travels in the snapshot.
 	if is("wandering_trader") {
 		add(6, behavior.NewTradeInterest(w, m,
 			behavior.DefaultTradeInterest()))

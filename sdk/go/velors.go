@@ -454,6 +454,19 @@ func dispatch(method string, params map[string]any) (any, bool) {
 			data = map[string]any{}
 		}
 		eventName, _ := params["event"].(string)
+		if eventName == "form.response" && phase == "after" {
+			if fid, ok := data["form_id"].(float64); ok {
+				if cb, ok := formCallbacks[int64(fid)]; ok {
+					delete(formCallbacks, int64(fid))
+					pdata, _ := data["player"].(map[string]any)
+					var resp any
+					if closed, _ := data["closed"].(bool); !closed {
+						resp = data["response"]
+					}
+					cb(playerFrom(pdata), resp)
+				}
+			}
+		}
 		e := &Event{Name: eventName, Data: data}
 		handler, _ := params["handler"].(string)
 		for i, l := range listeners {
@@ -490,4 +503,126 @@ func dispatch(method string, params map[string]any) (any, bool) {
 		return map[string]any{"error": "no service"}, false
 	}
 	return map[string]any{}, false
+}
+
+// -- UI + plugin AI (forms, sidebar, bossbar, custom UI, mob AI) --
+
+var formCallbacks = map[int64]func(*Player, any){}
+
+func sendForm(playerName string, form map[string]any,
+	onResponse func(*Player, any)) int64 {
+	form["player"] = playerName
+	r := HostCall("player.send_form", form)
+	if r == nil {
+		return 0
+	}
+	id, _ := r["form_id"].(float64)
+	if onResponse != nil && id != 0 {
+		formCallbacks[int64(id)] = onResponse
+	}
+	return int64(id)
+}
+
+// SimpleForm sends a button-list form; onResponse gets the
+// button index (float64) or nil when closed.
+func SimpleForm(p *Player, title, content string, buttons []string,
+	onResponse func(*Player, any)) int64 {
+	return sendForm(p.Name, map[string]any{
+		"type": "simple", "title": title, "content": content,
+		"buttons": buttons}, onResponse)
+}
+
+// ModalForm sends a two-button form; onResponse gets bool or nil.
+func ModalForm(p *Player, title, content, button1, button2 string,
+	onResponse func(*Player, any)) int64 {
+	return sendForm(p.Name, map[string]any{
+		"type": "modal", "title": title, "content": content,
+		"button1": button1, "button2": button2}, onResponse)
+}
+
+// CustomForm sends a custom form; elements are maps like
+// {"type":"input","text":"Name"} / {"type":"toggle",...} /
+// {"type":"slider","min":0,"max":10} / {"type":"dropdown",
+// "options":[...]}. onResponse gets []any values or nil.
+func CustomForm(p *Player, title string, elements []map[string]any,
+	onResponse func(*Player, any)) int64 {
+	return sendForm(p.Name, map[string]any{
+		"type": "custom", "title": title,
+		"elements": elements}, onResponse)
+}
+
+// Sidebar sets the player's per-player sidebar in one call
+// (diffed server-side, no flicker; max 15 lines).
+func Sidebar(p *Player, title string, lines []string) {
+	HostCall("ui.sidebar", map[string]any{
+		"player": p.Name, "title": title, "lines": lines})
+}
+
+// ClearSidebar removes the player's plugin sidebar.
+func ClearSidebar(p *Player) {
+	HostCall("ui.clear_sidebar", map[string]any{"player": p.Name})
+}
+
+// Bossbar shows/updates a boss bar (players nil = everyone).
+func Bossbar(id, title string, health float64, color, overlay string,
+	players []string) {
+	args := map[string]any{"id": id, "title": title,
+		"health": health, "color": color, "overlay": overlay}
+	if players != nil {
+		args["players"] = players
+	}
+	HostCall("bossbar.show", args)
+}
+
+// HideBossbar removes a boss bar.
+func HideBossbar(id string) {
+	HostCall("bossbar.hide", map[string]any{"id": id})
+}
+
+// CustomUI shows a custom JSON UI screen (resource pack defines
+// the screen; see docs/PLUGINS.md).
+func CustomUI(p *Player, screen string, data map[string]any) {
+	HostCall("ui.custom", map[string]any{
+		"player": p.Name, "screen": screen, "data": data})
+}
+
+// Toast sends a toast notification.
+func Toast(p *Player, title, message string) {
+	HostCall("player.send_toast", map[string]any{
+		"player": p.Name, "title": title, "message": message})
+}
+
+// RegisterAI registers a named mob-AI profile: goals is a list
+// of goal names or goal maps (see docs/PLUGINS.md). The profile
+// is data executed by the server tick loop — no per-tick
+// callback — and runs even when vanilla mob AI is off.
+func RegisterAI(name string, goals []any) map[string]any {
+	return HostCall("ai.register", map[string]any{
+		"name": name, "goals": goals})
+}
+
+// RegisterAIBase registers a profile composed from a donor mob
+// ("zombie") or another profile, adding/removing goals.
+func RegisterAIBase(name, base string, add []any,
+	remove []string) map[string]any {
+	return HostCall("ai.register", map[string]any{
+		"name": name, "base": base, "add": add, "remove": remove})
+}
+
+// SpawnEntity spawns a mob. ai: "own" | "none" |
+// "vanilla:<mob>" | registered profile name | goal list |
+// map{"base":..., "add":[...], "remove":[...]} (nil = own).
+func SpawnEntity(entityType string, x, y, z float64, ai any) {
+	args := map[string]any{"type": entityType,
+		"position": map[string]any{"x": x, "y": y, "z": z}}
+	if ai != nil {
+		args["ai"] = ai
+	}
+	HostCall("entity.spawn", args)
+}
+
+// SetAI changes a live mob's AI (same ai forms as SpawnEntity).
+func SetAI(entityID int64, ai any) {
+	HostCall("entity.set_ai", map[string]any{
+		"id": entityID, "ai": ai})
 }

@@ -603,8 +603,10 @@ pub fn bedrock_help_lookup_name(first: &str) -> Option<String> {
 /// non-operators, who cannot run the rest. Single-command
 /// lookup ([`bedrock_help_lookup_name`]) stays unfiltered.
 pub fn bedrock_help_visible(name: &str, permission: u8, perm_op: bool) -> bool {
-    bedrock_command_advertised(name)
-        && (perm_op || permission < BEDROCK_OPERATOR_PERMISSION)
+    // All handled commands are listed (EXBY 2026-12-24);
+    // only the permission gate narrows the list.
+    let _ = name;
+    perm_op || permission < BEDROCK_OPERATOR_PERMISSION
 }
 
 /// The permission word `/help <command>` reports for a

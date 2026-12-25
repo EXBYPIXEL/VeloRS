@@ -2528,6 +2528,15 @@ pub fn completed_using_item_packet(item_network_id: i16, use_method: i32) -> Vec
 // ---------------------------------------------------------------------------
 
 pub mod sound_event {
+    // Block interaction ids (gophertunnel LevelSoundEvent
+    // iota; PocketMine BlockPunchSound=HIT,
+    // BlockPlaceSound=PLACE, extra data = block runtime id).
+    // These are server-sent: the client does not derive the
+    // digging/place sound from LevelEvent 2014 / UpdateBlock.
+    pub const HIT: u32 = 1;
+    pub const STEP: u32 = 2;
+    pub const BREAK: u32 = 5;
+    pub const PLACE: u32 = 6;
     pub const DEATH: u32 = 14;
     pub const HURT: u32 = 17;
     pub const BOW: u32 = 21;
@@ -4193,14 +4202,14 @@ pub const CATALOG: &[AnimSpec] = &[
         "", "", Wired, "3600 start / 3602 speed / 3601 stop all broadcast"),
     spec("block punch chips", "mining, every 5t", LevelEvent,
         packet::LEVEL_EVENT, level_event::PARTICLES_CRACK_BLOCK, 0, Nearby,
-        "block hit sound (client)", "", Wired,
-        "2014 with runtime|face<<24 packing + swing every 5t"),
+        "", "", Wired,
+        "2014 with runtime|face<<24 packing + LevelSoundEvent HIT (extra=runtime, PocketMine BlockPunchSound) + swing every 5t; breaker included"),
     spec("block destroy burst", "block broken", LevelEvent, packet::LEVEL_EVENT,
         level_event::PARTICLES_DESTROY_BLOCK, 0, Nearby,
         "block break sound (client)", "", Wired, "2001 data=runtime id"),
     spec("block place", "place block", BlockState, packet::UPDATE_BLOCK, 0, 0,
-        Nearby, "block place sound (client)", "", Partial,
-        "UpdateBlock + swing_arm sent; no place PlaySound in server.rs, so non-placers rely on client UpdateBlock prediction — phone-verify with 2 clients, else PlaySound to Nearby excluding placer"),
+        Nearby, "", "", Wired,
+        "UpdateBlock + LevelSoundEvent PLACE (extra=placed runtime, PocketMine BlockPlaceSound) to dimension incl. placer; phone-verify no double sound for placer"),
     spec("door/trapdoor/gate toggle", "use or redstone", BlockState,
         packet::UPDATE_BLOCK, 0, 0, Nearby, sound::DOOR_OPEN, "", Partial,
         "hand use PlaySound wired; redstone/engine open_bit flips now emit DoorToggle cue via send_door_toggles (dedupe two-high doors, hand use excluded); phone-verify redstone door/trapdoor/gate sound once per flip"),

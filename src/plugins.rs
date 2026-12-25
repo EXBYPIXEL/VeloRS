@@ -488,6 +488,7 @@ use crate::packets::{
     CommandDef, CommandParam, CommandParamKind, ARG_FLOAT, ARG_INT,
     ARG_INT_POSITION, ARG_MESSAGE, ARG_POSITION, ARG_STRING, ARG_TARGET,
 };
+use crate::entities::PluginAiProfile;
 use crate::server::log_line;
 use serde_json::{json, Value as Json};
 use std::borrow::Cow;
@@ -521,7 +522,8 @@ const MAX_STRIKES: u32 = 3;
 pub const KNOWN_CAPABILITIES: &[&str] = &[
     "world.read", "world.write", "entity.read", "entity.write",
     "player.read", "player.write", "chat.send", "ui.forms",
-    "ui.scoreboard", "ui.bossbar", "command.dispatch",
+    "ui.scoreboard", "ui.bossbar", "ui.custom", "entity.ai",
+    "command.dispatch",
     "permissions.admin", "services", "scheduler", "kv", "config",
     "network", "filesystem.data", "filesystem.full",
 ];
@@ -533,6 +535,8 @@ fn normalize_capability(raw: &str) -> Option<String> {
         "forms" | "ui.form" => "ui.forms".to_string(),
         "scoreboard" => "ui.scoreboard".to_string(),
         "bossbar" | "boss.bar" => "ui.bossbar".to_string(),
+        "custom_ui" | "ui.json" | "json_ui" => "ui.custom".to_string(),
+        "ai" | "mob_ai" | "mob.ai" => "entity.ai".to_string(),
         "permissions" => "permissions.admin".to_string(),
         "filesystem" => "filesystem.data".to_string(),
         "*" => return Some("*".into()),
@@ -5522,6 +5526,12 @@ pub struct PluginManager {
     /// authoritative; this is what plugins set, for readback).
     scoreboard_state: Json,
     bossbar_state: Json,
+    /// Plugin AI profiles: (plugin_id, lowercase name) -> shared
+    /// profile. Mobs hold an `Arc` clone, so unregister/disable
+    /// stops new spawns but never yanks AI from a live mob.
+    ai_profiles: HashMap<(String, String), Arc<PluginAiProfile>>,
+    /// Per-player sidebar mirror: plugin -> player -> {title, lines}.
+    sidebar_state: Json,
     current_tick: u64,
     service_depth: u32,
     /// Recursion guard for host-call event gates and
@@ -5581,6 +5591,8 @@ impl PluginManager {
             next_form_id: 1,
             scoreboard_state: json!({"objectives": {}}),
             bossbar_state: json!({"bars": {}}),
+            ai_profiles: HashMap::new(),
+            sidebar_state: json!({}),
             current_tick: 0,
             service_depth: 0,
             host_event_depth: 0,
@@ -6392,6 +6404,20 @@ impl PluginManager {
                 json!({"service": name, "plugin": id}));
         }
         self.pending_forms.retain(|_, (pid, _)| pid != id);
+        self.ai_profiles.retain(|(pid, _), _| pid != id);
+        if let Some(players) = self.sidebar_state
+            .as_object_mut().and_then(|m| m.remove(id))
+        {
+            if let Some(players) = players.as_object() {
+                for player in players.keys() {
+                    self.actions.push(json!({
+                        "action": "ui.clear_sidebar",
+                        "plugin": id,
+                        "player": player,
+                    }));
+                }
+            }
+        }
         // Boss bars are live client UI owned by this plugin:
         // queue a hide for every visible leg and drop the
         // mirror, so disable/reload never leaves a bar stuck
@@ -7268,12 +7294,14 @@ impl PluginManager {
             .map(|d| d.cancellable).unwrap_or(true));
         data["cancelled"] = json!(data.get("cancelled")
             .and_then(|c| c.as_bool()).unwrap_or(false));
+        let mut delivered = false;
         for listener in self.sorted_listeners(event, "after") {
             if listener.plugin_id != plugin_id
                 || !self.plugin_enabled(plugin_id)
             {
                 continue;
             }
+            delivered = true;
             let Some(idx) = self.plugin_index(plugin_id) else {
                 return;
             };
@@ -7295,6 +7323,33 @@ impl PluginManager {
                     }
                 }
                 Runtime::None => {}
+            }
+        }
+        // Owner-targeted form answers must reach the plugin
+        // that sent the form even when it registered no
+        // form.response listener (SDK on_response callbacks
+        // rely on this; PocketMine forms work the same way).
+        if !delivered && event == "form.response"
+            && self.plugin_enabled(plugin_id)
+        {
+            if let Some(idx) = self.plugin_index(plugin_id) {
+                match &self.plugins[idx].runtime {
+                    Runtime::Subprocess(_) => {
+                        let _ = self.rpc_notify(
+                            idx, "event.after",
+                            json!({"event": event, "data": data,
+                                   "handler": ""}));
+                    }
+                    Runtime::Native(_) => {
+                        let deadline = self.plugins[idx]
+                            .manifest.deadline_ms;
+                        let _ = self.native_call_json(
+                            idx, "event",
+                            &[event, "after", &data.to_string()],
+                            deadline);
+                    }
+                    Runtime::None => {}
+                }
             }
         }
     }
@@ -8169,6 +8224,153 @@ impl PluginManager {
 
     // -- host calls ------------------------------------------------------------
 
+
+    /// Registered profile lookup for the server's tag-based
+    /// restore (`velors:plugin_ai=<plugin>/<name>` on a mob
+    /// loaded from disk re-attaches after the plugin registers
+    /// the same name again).
+    pub fn ai_registry_len(&self) -> usize {
+        self.ai_profiles.len()
+    }
+
+    pub fn ai_profile(&self, plugin_id: &str, name: &str)
+        -> Option<Arc<PluginAiProfile>>
+    {
+        self.ai_profiles.get(&(
+            plugin_id.to_string(), name.to_lowercase())).cloned()
+    }
+
+    /// Resolve any `ai` spec a plugin may write into the
+    /// canonical queued form `{mode, profile?, tag}`:
+    ///
+    /// * `"own"` / absent — the mob's own vanilla AI
+    /// * `"none"` — no AI (body physics only)
+    /// * `"vanilla:zombie"` — donor mob's behaviour template
+    /// * `"guard"` / `"profile:guard"` — a profile this plugin
+    ///   registered with `ai.register`
+    /// * `["wander", "look_at_player"]` — inline goal list
+    /// * `{goals: […]}` — inline profile
+    /// * `{base: "zombie", add: […], remove: ["wander"],
+    ///   speed_mult: 1.2}` — donor/registered base, composed
+    ///
+    /// Validation is total here: a bad spec refuses the host
+    /// call instead of queueing a mob that silently gets
+    /// vanilla AI.
+    fn resolve_ai_spec(&self, plugin_id: &str, spec: &Json)
+        -> Result<Json, String>
+    {
+        let bad = |m: String| format!("invalid_argument: ai {}", m);
+        let profile_json = |p: &PluginAiProfile, tag: String| {
+            json!({
+                "mode": "plugin",
+                "profile": p.to_json(),
+                "tag": tag,
+            })
+        };
+        match spec {
+            Json::String(raw) => {
+                let s = raw.trim().to_lowercase();
+                match s.as_str() {
+                    "" | "own" | "vanilla" | "default" =>
+                        Ok(json!({"mode": "own", "tag": ""})),
+                    "none" | "off" | "disabled" =>
+                        Ok(json!({"mode": "none",
+                                  "tag": "velors:plugin_ai=none"})),
+                    _ => {
+                        if let Some(donor) = s.strip_prefix("vanilla:")
+                            .or_else(|| s.strip_prefix("donor:"))
+                        {
+                            let p = PluginAiProfile::donor(donor)
+                                .ok_or_else(|| bad(format!(
+                                    "unknown donor mob {:?}",
+                                    donor)))?;
+                            return Ok(profile_json(&p, format!(
+                                "velors:plugin_ai=vanilla:{}", donor)));
+                        }
+                        let name = s.strip_prefix("profile:")
+                            .unwrap_or(&s);
+                        match self.ai_profile(plugin_id, name) {
+                            Some(p) => Ok(profile_json(&p, format!(
+                                "velors:plugin_ai={}/{}",
+                                plugin_id, name))),
+                            None => Err(bad(format!(
+                                "unknown ai profile {:?} (register \
+                                 it with ai.register first, or use \
+                                 \"vanilla:<mob>\", \"none\", \
+                                 \"own\", or an inline goal list)",
+                                raw))),
+                        }
+                    }
+                }
+            }
+            Json::Array(_) => {
+                let p = PluginAiProfile::from_json("inline", spec)
+                    .map_err(bad)?;
+                Ok(profile_json(&p, String::new()))
+            }
+            Json::Object(_) => {
+                if let Some(base) = spec.get("base")
+                    .and_then(|b| b.as_str())
+                {
+                    let base_l = base.trim().to_lowercase();
+                    let donor = base_l.strip_prefix("vanilla:")
+                        .or_else(|| base_l.strip_prefix("donor:"))
+                        .unwrap_or(&base_l);
+                    let mut p = match PluginAiProfile::donor(donor) {
+                        Some(p) => p,
+                        None => match self.ai_profile(
+                            plugin_id,
+                            base_l.strip_prefix("profile:")
+                                .unwrap_or(&base_l))
+                        {
+                            Some(p) => (*p).clone(),
+                            None => return Err(bad(format!(
+                                "unknown ai base {:?}", base))),
+                        },
+                    };
+                    let add: Vec<Json> = spec.get("add")
+                        .and_then(|a| a.as_array()).cloned()
+                        .unwrap_or_default();
+                    let remove: Vec<String> = spec.get("remove")
+                        .and_then(|a| a.as_array())
+                        .map(|a| a.iter()
+                            .filter_map(|v| v.as_str()
+                                .map(str::to_string))
+                            .collect())
+                        .unwrap_or_default();
+                    p = p.compose(&add, &remove).map_err(bad)?;
+                    if let Some(m) = spec.get("speed_mult")
+                        .and_then(|v| v.as_f64())
+                    {
+                        if !(0.0..=8.0).contains(&m) {
+                            return Err(bad(
+                                "speed_mult must be 0..8".into()));
+                        }
+                        p.speed_mult = m;
+                    }
+                    if let Some(m) = spec.get("damage_mult")
+                        .and_then(|v| v.as_f64())
+                    {
+                        if !(0.0..=8.0).contains(&m) {
+                            return Err(bad(
+                                "damage_mult must be 0..8".into()));
+                        }
+                        p.damage_mult = m;
+                    }
+                    p.name = format!("{}+composed", p.name);
+                    return Ok(profile_json(&p, String::new()));
+                }
+                let name = spec.get("name")
+                    .and_then(|n| n.as_str()).unwrap_or("inline");
+                let p = PluginAiProfile::from_json(name, spec)
+                    .map_err(bad)?;
+                Ok(profile_json(&p, String::new()))
+            }
+            _ => Err(bad(
+                "must be a string, goal array, or profile object"
+                    .into())),
+        }
+    }
 
     fn queue_action(&mut self, plugin_id: &str, call: &str, args: &Json)
         -> Json
@@ -9401,6 +9603,8 @@ impl PluginManager {
                 }
                 int("dimension", 0, 2)?;
                 int("size", 0, 255)?;
+                text("name", 128)?;
+                num("health", 0.0, 100000.0)?;
                 for key in ["baby", "persistent"] {
                     if let Some(v) = args.get(key) {
                         if !v.is_boolean() {
@@ -10784,6 +10988,17 @@ impl PluginManager {
                         .str_or("reason", &reason).to_string();
                     let mut a = args.clone();
                     a["reason"] = json!(reason);
+                    return Ok(self.queue_action(
+                        plugin_id, call, &a));
+                }
+                if call == "entity.spawn"
+                    && args.get("ai").is_some()
+                {
+                    let resolved = self.resolve_ai_spec(
+                        plugin_id,
+                        args.get("ai").unwrap())?;
+                    let mut a = args.clone();
+                    a["ai_resolved"] = resolved;
                     return Ok(self.queue_action(
                         plugin_id, call, &a));
                 }
@@ -12226,6 +12441,218 @@ impl PluginManager {
                     None => Ok(json!({"bars": bars})),
                 }
             }
+            // -- plugin AI profiles -----------------------------
+            // Register once, spawn many: the profile is data the
+            // entity tick executes directly (no per-tick plugin
+            // round-trip), and it runs even when the server-wide
+            // mob AI toggle is off.
+            "ai.goals" => Ok(json!({
+                "goals": crate::entities::PLUGIN_GOAL_TYPES,
+                "targets": ["players", "hostile_mobs",
+                            "passive_mobs", "mobs", "all"],
+            })),
+            "ai.register" => {
+                if !args.is_object()
+                    || Self::host_json_size(args) > 65_536
+                {
+                    return Err("invalid_argument: ai.register \
+                                needs an args object of at most \
+                                65536 bytes".into());
+                }
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                if !name.chars().all(|c| c.is_ascii_alphanumeric()
+                    || "._-".contains(c))
+                {
+                    return Err("invalid_argument: ai profile \
+                                name (letters, digits, . _ -)"
+                        .into());
+                }
+                // Accept {name, goals:[…]} and {name, profile:{…}}
+                // and {name, base:"zombie", add:[…]} alike.
+                let profile = if args.get("base").is_some() {
+                    let resolved = self.resolve_ai_spec(
+                        plugin_id, args)?;
+                    let pj = resolved.get("profile").cloned()
+                        .unwrap_or_else(|| json!({}));
+                    PluginAiProfile::from_json(&name, &pj)
+                        .map_err(|e| format!(
+                            "invalid_argument: ai {}", e))?
+                } else {
+                    let spec = args.get("profile")
+                        .cloned().unwrap_or_else(|| args.clone());
+                    PluginAiProfile::from_json(&name, &spec)
+                        .map_err(|e| format!(
+                            "invalid_argument: ai {}", e))?
+                };
+                let key = (plugin_id.to_string(),
+                           name.to_lowercase());
+                let replaced = self.ai_profiles.contains_key(&key);
+                if !replaced
+                    && self.ai_profiles.keys()
+                        .filter(|(pid, _)| pid == plugin_id)
+                        .count() >= 128
+                {
+                    return Err("invalid_argument: ai.register \
+                                profile cap (128 per plugin)"
+                        .into());
+                }
+                let out = profile.to_json();
+                self.ai_profiles.insert(key, Arc::new(profile));
+                Ok(json!({"ok": true, "replaced": replaced,
+                          "profile": out}))
+            }
+            "ai.unregister" => {
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                let removed = self.ai_profiles.remove(&(
+                    plugin_id.to_string(), name.to_lowercase()))
+                    .is_some();
+                Ok(json!({"ok": true, "removed": removed}))
+            }
+            "ai.list" => Ok(json!({
+                "profiles": self.ai_profiles.iter()
+                    .filter(|((pid, _), _)| pid == plugin_id)
+                    .map(|(_, p)| p.to_json())
+                    .collect::<Vec<_>>(),
+            })),
+            "ai.get" => {
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                match self.ai_profile(plugin_id, &name) {
+                    Some(p) => Ok(p.to_json()),
+                    None => Err(format!(
+                        "not_found: ai profile {:?}", name)),
+                }
+            }
+            "entity.set_ai" => {
+                Self::validate_vitals_write(call, args)?;
+                let spec = args.get("ai").cloned()
+                    .unwrap_or_else(|| json!("own"));
+                let resolved = self.resolve_ai_spec(
+                    plugin_id, &spec)?;
+                let mut a = args.clone();
+                a["ai_resolved"] = resolved;
+                Ok(self.queue_action(plugin_id, call, &a))
+            }
+            // -- per-player sidebar (one call, diffed server-side)
+            "ui.sidebar" => {
+                if !args.is_object()
+                    || Self::host_json_size(args) > 65_536
+                    || args.get("player").is_none()
+                {
+                    return Err("invalid_argument: ui.sidebar \
+                                needs player, title, lines[]"
+                        .into());
+                }
+                let title = Self::host_text(
+                    call, args, "title", 256, false)?;
+                let lines_v = args.get("lines")
+                    .and_then(|l| l.as_array())
+                    .ok_or("invalid_argument: ui.sidebar \
+                            lines must be an array")?;
+                if lines_v.len() > 15 {
+                    return Err("invalid_argument: ui.sidebar \
+                                lines > 15 (Bedrock sidebar cap)"
+                        .into());
+                }
+                let mut lines: Vec<String> = Vec::new();
+                for l in lines_v {
+                    match l.as_str() {
+                        Some(s) if s.chars().count() <= 256 =>
+                            lines.push(s.to_string()),
+                        _ => return Err(
+                            "invalid_argument: ui.sidebar line \
+                             must be a string of at most 256 \
+                             characters".into()),
+                    }
+                }
+                let player_key = match args.get("player") {
+                    Some(Json::String(n)) => n.clone(),
+                    Some(v) => s(v, "name"),
+                    None => String::new(),
+                };
+                if !player_key.is_empty() {
+                    self.sidebar_state[plugin_id][&player_key] =
+                        json!({"title": title, "lines": lines});
+                }
+                let mut a = args.clone();
+                a["title"] = json!(title);
+                a["lines"] = json!(lines);
+                Ok(self.queue_action(plugin_id, call, &a))
+            }
+            "ui.clear_sidebar" => {
+                if args.get("player").is_none() {
+                    return Err("invalid_argument: \
+                                ui.clear_sidebar needs player"
+                        .into());
+                }
+                let player_key = match args.get("player") {
+                    Some(Json::String(n)) => n.clone(),
+                    Some(v) => s(v, "name"),
+                    None => String::new(),
+                };
+                if let Some(players) = self.sidebar_state
+                    [plugin_id].as_object_mut()
+                {
+                    players.remove(&player_key);
+                }
+                Ok(self.queue_action(plugin_id, call, args))
+            }
+            "ui.get_sidebar" => Ok(
+                self.sidebar_state[plugin_id].clone()),
+            // -- custom JSON UI data channel + toast -------------
+            // Bedrock renders custom screens from a resource
+            // pack's JSON UI; the server-side channel every such
+            // pack binds to is the title/actionbar text. We send
+            // a namespaced, versioned payload there (see
+            // examples/plugins/showcase-python/ui-pack) — without
+            // the pack the client shows nothing extra, with it
+            // the pack's screen renders `data`.
+            "ui.custom" | "ui.clear_custom" => {
+                if args.get("player").is_none() {
+                    return Err(format!(
+                        "invalid_argument: {} needs player", call));
+                }
+                if call == "ui.custom" {
+                    let screen = Self::host_text(
+                        call, args, "screen", 64, true)?;
+                    if !screen.chars().all(|c|
+                        c.is_ascii_alphanumeric()
+                        || "._-".contains(c))
+                    {
+                        return Err("invalid_argument: ui.custom \
+                                    screen name".into());
+                    }
+                    let data = args.get("data")
+                        .cloned().unwrap_or_else(|| json!({}));
+                    if Self::host_json_size(&data) > 4096 {
+                        return Err("invalid_argument: ui.custom \
+                                    data over 4096 bytes".into());
+                    }
+                    let mut a = args.clone();
+                    a["screen"] = json!(screen);
+                    a["data"] = data;
+                    Ok(self.queue_action(plugin_id, call, &a))
+                } else {
+                    Ok(self.queue_action(plugin_id, call, args))
+                }
+            }
+            "player.send_toast" => {
+                if args.get("player").is_none() {
+                    return Err("invalid_argument: \
+                                player.send_toast needs player"
+                        .into());
+                }
+                let title = Self::host_text(
+                    call, args, "title", 128, false)?;
+                let message = Self::host_text(
+                    call, args, "message", 512, false)?;
+                let mut a = args.clone();
+                a["title"] = json!(title);
+                a["message"] = json!(message);
+                Ok(self.queue_action(plugin_id, call, &a))
+            }
             // -- catalog / introspection (072) -------------------
             "events.list" => {
                 // Wrong-type category used to widen to the
@@ -12862,7 +13289,10 @@ fn required_capability(call: &str) -> Option<&'static str> {
         | "world.play_sound" | "world.spawn_particle"
         | "world.stop_sound" =>
             "world.write",
-        "entity.get" | "entity.list" | "entity.effects" => "entity.read",
+        "entity.get" | "entity.list" | "entity.effects"
+        | "ai.list" | "ai.get" | "ai.goals" => "entity.read",
+        "ai.register" | "ai.unregister" | "entity.set_ai" =>
+            "entity.ai",
         "entity.spawn" | "entity.remove" | "entity.damage"
         | "entity.heal" | "entity.teleport"
         | "entity.set_health" | "entity.set_velocity"
@@ -12895,6 +13325,10 @@ fn required_capability(call: &str) -> Option<&'static str> {
         | "scoreboard.team_add_member"
         | "scoreboard.team_remove_member" =>
             "ui.scoreboard",
+        "ui.sidebar" | "ui.clear_sidebar" | "ui.get_sidebar" =>
+            "ui.scoreboard",
+        "ui.custom" | "ui.clear_custom" | "player.send_toast" =>
+            "ui.custom",
         "bossbar.show" | "bossbar.create" | "bossbar.update"
         | "bossbar.hide" | "bossbar.remove" | "bossbar.delete"
         | "bossbar.get" | "bossbar.list" => "ui.bossbar",
@@ -14167,7 +14601,120 @@ children = ["demo.kit"]
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+
+    /// cargo test --release bench_plugin_api -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_plugin_api() {
+        let dir = temp_dir("bench-api");
+        let mut mgr = PluginManager::new(dir, true);
+        mgr.handle_host_call("bench", "ai.register",
+            &json!({"name": "guard", "base": "zombie",
+                    "add": [{"type": "guard", "priority": 1}]}))
+            .unwrap();
+        let n = 20_000;
+        let t = Instant::now();
+        for _ in 0..n {
+            mgr.handle_host_call("bench", "entity.spawn",
+                &json!({"type": "pig", "ai": "guard",
+                        "position": {"x": 0, "y": 64, "z": 0}}))
+                .unwrap();
+        }
+        println!("BENCH entity.spawn+ai resolve: {:.0} ns/op",
+                 t.elapsed().as_nanos() as f64 / n as f64);
+        mgr.drain_actions();
+        let t = Instant::now();
+        for _ in 0..n {
+            mgr.handle_host_call("bench", "ui.sidebar",
+                &json!({"player": "Zuri", "title": "Stats",
+                        "lines": ["a", "b", "c"]})).unwrap();
+        }
+        println!("BENCH ui.sidebar queue: {:.0} ns/op",
+                 t.elapsed().as_nanos() as f64 / n as f64);
+        mgr.drain_actions();
+        let t = Instant::now();
+        for _ in 0..n {
+            mgr.handle_host_call("bench", "player.send_form",
+                &json!({"player": "Zuri", "type": "simple",
+                        "title": "Menu", "content": "",
+                        "buttons": ["a", "b"]})).unwrap();
+            // Pending-form cap: clear between iterations.
+            mgr.pending_forms.clear();
+        }
+        println!("BENCH player.send_form queue: {:.0} ns/op",
+                 t.elapsed().as_nanos() as f64 / n as f64);
+    }
+
     /// Dispatch benchmark (not a correctness test):
+    #[test]
+    fn plugin_ai_register_spawn_set_ai_and_ui_queue() {
+        let dir = temp_dir("plugin-ai");
+        let mut mgr = PluginManager::new(dir, true);
+        // Register a composed profile in one call.
+        let out = mgr.handle_host_call("test", "ai.register",
+            &json!({"name": "guard", "base": "zombie",
+                    "add": [{"type": "guard", "priority": 1}],
+                    "remove": ["wander"]})).unwrap();
+        assert_eq!(out["ok"], true);
+        assert!(mgr.ai_profile("test", "guard").is_some());
+        let list = mgr.handle_host_call(
+            "test", "ai.list", &json!({})).unwrap();
+        assert_eq!(list["profiles"].as_array().unwrap().len(), 1);
+        // Bad goal refuses, registers nothing.
+        assert!(mgr.handle_host_call("test", "ai.register",
+            &json!({"name": "bad", "goals": ["teleport_home"]}))
+            .is_err());
+        assert!(mgr.ai_profile("test", "bad").is_none());
+        // Spawn forms: registered, donor, none, inline, composed.
+        for ai in [json!("guard"), json!("vanilla:skeleton"),
+                   json!("none"), json!(["wander"]),
+                   json!({"base": "pig",
+                          "add": ["melee_attack"]})] {
+            mgr.handle_host_call("test", "entity.spawn",
+                &json!({"type": "pig", "ai": ai,
+                        "position": {"x": 0, "y": 64, "z": 0}}))
+                .unwrap();
+        }
+        // Unknown profile refuses instead of vanilla fallback.
+        assert!(mgr.handle_host_call("test", "entity.spawn",
+            &json!({"type": "pig", "ai": "nope"})).is_err());
+        mgr.handle_host_call("test", "entity.set_ai",
+            &json!({"id": 42, "ai": "none"})).unwrap();
+        // UI: sidebar/custom/toast queue canonical actions.
+        mgr.handle_host_call("test", "ui.sidebar",
+            &json!({"player": "Zuri", "title": "Stats",
+                    "lines": ["Coins: 5", "Level: 2"]})).unwrap();
+        assert!(mgr.handle_host_call("test", "ui.sidebar",
+            &json!({"player": "Zuri", "title": "x",
+                    "lines": vec!["a"; 16]})).is_err());
+        mgr.handle_host_call("test", "ui.custom",
+            &json!({"player": "Zuri", "screen": "shop",
+                    "data": {"coins": 5}})).unwrap();
+        mgr.handle_host_call("test", "player.send_toast",
+            &json!({"player": "Zuri", "title": "Hi",
+                    "message": "there"})).unwrap();
+        let actions = mgr.drain_actions();
+        let kinds: Vec<&str> = actions.iter()
+            .filter_map(|a| a["action"].as_str()).collect();
+        assert_eq!(kinds.iter()
+            .filter(|k| **k == "entity.spawn").count(), 5);
+        for want in ["entity.set_ai", "ui.sidebar", "ui.custom",
+                     "player.send_toast"] {
+            assert!(kinds.contains(&want), "{want} queued");
+        }
+        // Every spawn carried a resolved AI spec.
+        for a in actions.iter()
+            .filter(|a| a["action"] == "entity.spawn")
+        {
+            assert!(a["ai_resolved"]["mode"].is_string(),
+                    "resolved: {a}");
+        }
+        let donor = actions.iter()
+            .find(|a| a["ai"] == "vanilla:skeleton").unwrap();
+        assert_eq!(donor["ai_resolved"]["tag"],
+                   "velors:plugin_ai=vanilla:skeleton");
+    }
+
     /// cargo test --release bench_dispatch -- --ignored --nocapture
     #[test]
     #[ignore]

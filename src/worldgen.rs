@@ -5135,10 +5135,10 @@ impl Gen {
                 static LOGGED: std::sync::Once =
                     std::sync::Once::new();
                 LOGGED.call_once(|| {
-                    eprintln!(
+                    crate::console::log(crate::console::Level::Warn, format!(
                         "velors feature placement: {e} \
                          (further feature errors \
-                         suppressed this process)");
+                         suppressed this process)"));
                 });
             }
         }
@@ -5169,8 +5169,8 @@ impl Gen {
                 self.apply_feature_side_effects(
                     bounds, effects);
             }
-            Err(e) => eprintln!(
-                "velors disk placement: {e}"),
+            Err(e) => crate::console::log(crate::console::Level::Warn, format!(
+                "velors disk placement: {e}")),
         }
     }
 
@@ -5501,7 +5501,7 @@ impl Gen {
                 }
             }
             Err(e) => {
-                eprintln!("ore phase C {ore} at {x},{y},{z}: {e}");
+                crate::console::log(crate::console::Level::Warn, format!("ore phase C {ore} at {x},{y},{z}: {e}"));
             }
         }
     }
@@ -5586,7 +5586,7 @@ impl Gen {
                         &write.kind.bedrock_states());
                 }
             }
-            Err(e) => eprintln!("speleothem placement: {e}"),
+            Err(e) => crate::console::log(crate::console::Level::Warn, format!("speleothem placement: {e}")),
         }
     }
 
@@ -5864,8 +5864,8 @@ impl Gen {
                             }
                         }
                     }
-                    Err(e) => eprintln!(
-                        "dripstone placement: {e}"),
+                    Err(e) => crate::console::log(crate::console::Level::Warn, format!(
+                        "dripstone placement: {e}")),
                 }
             }
         }
@@ -5989,8 +5989,8 @@ impl Gen {
                     self.apply_feature_side_effects(
                         bounds, effects);
                 }
-                Err(e) => eprintln!(
-                    "sculk patch placement: {e}"),
+                Err(e) => crate::console::log(crate::console::Level::Warn, format!(
+                    "sculk patch placement: {e}")),
             }
         }
     }
@@ -6277,7 +6277,7 @@ impl Gen {
             Ok(placements) => self.stamp_vine_placements(
                 blocks, bounds, &mut snapshot,
                 &placements),
-            Err(e) => eprintln!("lush vines attempts: {e}"),
+            Err(e) => crate::console::log(crate::console::Level::Warn, format!("lush vines attempts: {e}")),
         }
         // Cave vines last (cave-vine lane): live48
         // `cave_vine_output` — the transcribed BDS row
@@ -6305,7 +6305,7 @@ impl Gen {
                 stamp_cave_vine_placements(
                     blocks, bounds, &mut snapshot,
                     &placements),
-            Err(e) => eprintln!("cave vine attempts: {e}"),
+            Err(e) => crate::console::log(crate::console::Level::Warn, format!("cave vine attempts: {e}")),
         }
     }
 
@@ -6581,8 +6581,8 @@ impl Gen {
                         self.apply_feature_side_effects(
                             bounds, effects);
                     }
-                    Err(e) => eprintln!(
-                        "cave trio {kind} placement: {e}"),
+                    Err(e) => crate::console::log(crate::console::Level::Warn, format!(
+                        "cave trio {kind} placement: {e}")),
                 }
             }
         }
@@ -6842,10 +6842,10 @@ impl Gen {
                 match outcome {
                     Ok(outcome) => {
                         if let Some(e) = &outcome.partial_error {
-                            eprintln!(
+                            crate::console::log(crate::console::Level::Warn, format!(
                                 "carving: apply_mask_bedrock \
                                  partial chunk {cx},{cz}: {e}; \
-                                 stamping applied prefix");
+                                 stamping applied prefix"));
                         }
                         carved.extend(
                             outcome.carved.iter().copied());
@@ -6856,10 +6856,10 @@ impl Gen {
                                      x, y, z, name);
                         }
                     }
-                    Err(e) => eprintln!(
+                    Err(e) => crate::console::log(crate::console::Level::Warn, format!(
                         "carving: apply_mask_bedrock failed \
                          chunk {cx},{cz}: {e:?}; \
-                         carving nothing"),
+                         carving nothing")),
                 }
             }
             // Generation failure already logged once by
@@ -7507,8 +7507,8 @@ impl Gen {
                     // Unreachable for the VANILLA config;
                     // never swallow it silently if the
                     // vendored bounds ever change.
-                    Err(e) => eprintln!(
-                        "underwater magma attempt failed: {e}"),
+                    Err(e) => crate::console::log(crate::console::Level::Warn, format!(
+                        "underwater magma attempt failed: {e}")),
                 }
             }
         }
@@ -12499,8 +12499,8 @@ impl Gen {
         {
             Some(Ok((stamp, cells))) => {
                 if stamp.skipped_unknown > 0 {
-                    eprintln!("tree {kind}: {} cells skipped                                (unknown Bedrock name)",
-                              stamp.skipped_unknown);
+                    crate::console::log(crate::console::Level::Warn, format!("tree {kind}: {} cells skipped                                (unknown Bedrock name)",
+                              stamp.skipped_unknown));
                 }
                 if !stamp.placed {
                     return false;
@@ -12509,11 +12509,11 @@ impl Gen {
                 true
             }
             Some(Err(e)) => {
-                eprintln!("tree {kind} placement: {e}");
+                crate::console::log(crate::console::Level::Warn, format!("tree {kind} placement: {e}"));
                 false
             }
             None => {
-                eprintln!("tree kind without Velors preset: {kind}");
+                crate::console::log(crate::console::Level::Warn, format!("tree kind without Velors preset: {kind}"));
                 false
             }
         }
@@ -12708,7 +12708,7 @@ impl Gen {
         ) {
             Ok(plan) => plan,
             Err(e) => {
-                eprintln!("flat decoration: plan build                            failed for chunk {cx},{cz}: {e}");
+                crate::console::log(crate::console::Level::Warn, format!("flat decoration: plan build                            failed for chunk {cx},{cz}: {e}"));
                 return;
             }
         };
@@ -12745,9 +12745,9 @@ impl Gen {
                 match neighbourhood.get(&(chunk.x, chunk.z)) {
                     Some(ids) => Ok::<Vec<u32>, String>(ids.clone()),
                     None => {
-                        eprintln!("decoration: biome query outside \
+                        crate::console::log(crate::console::Level::Warn, format!("decoration: biome query outside \
                                    3x3 of {cx},{cz}: {},{}",
-                                  chunk.x, chunk.z);
+                                  chunk.x, chunk.z));
                         Ok(Vec::new())
                     }
                 }
@@ -12788,8 +12788,8 @@ impl Gen {
                 // wrong origin would stamp this chunk's bodies
                 // against another chunk's columns.
                 if origin[0] != cx * 16 || origin[2] != cz * 16 {
-                    eprintln!("decoration: origin {origin:?} is \
-                               not chunk {cx},{cz}; feature skipped");
+                    crate::console::log(crate::console::Level::Warn, format!("decoration: origin {origin:?} is \
+                               not chunk {cx},{cz}; feature skipped"));
                     return Ok::<bool, String>(false);
                 }
                 let mut rng = PyRandom::new(
@@ -12970,8 +12970,8 @@ impl Gen {
                         // same table, so this is unreachable;
                         // skip loudly rather than panic the
                         // whole chunk if they ever drift.
-                        eprintln!("decoration: plan feature \
-                                   without body: {other:?}");
+                        crate::console::log(crate::console::Level::Warn, format!("decoration: plan feature \
+                                   without body: {other:?}"));
                         return Ok::<bool, String>(false);
                     }
                 }
@@ -12982,8 +12982,8 @@ impl Gen {
             // Partial decoration beats a panicked chunk (and
             // a poisoned thread-local Gen); the error is
             // logged with its chunk, never swallowed.
-            eprintln!("decoration: plan dispatch failed for \
-                       chunk {cx},{cz}: {e:?}");
+            crate::console::log(crate::console::Level::Warn, format!("decoration: plan dispatch failed for \
+                       chunk {cx},{cz}: {e:?}"));
         }
     }
 
@@ -13034,7 +13034,7 @@ impl Gen {
                         overlay, bounds, outcome.final_cells());
                     self.apply_feature_side_effects(bounds, effects);
                 }
-                Err(e) => eprintln!("flat lake placement: {e}"),
+                Err(e) => crate::console::log(crate::console::Level::Warn, format!("flat lake placement: {e}")),
             }
         }
     }
@@ -13514,11 +13514,11 @@ impl Gen {
             {
                 Ok(mask) => Some(Arc::new(mask)),
                 Err(e) => {
-                    eprintln!(
+                    crate::console::log(crate::console::Level::Warn, format!(
                         "carving: velors_carving_mask \
                          failed chunk {cx},{cz}: {e:?}; \
                          carving nothing (shared \
-                         underground/forest_rock mask)");
+                         underground/forest_rock mask)"));
                     None
                 }
             };
@@ -13761,10 +13761,10 @@ impl Gen {
         {
             Ok(cells) => cells,
             Err(e) => {
-                eprintln!("decoration: forest_rock failed \
+                crate::console::log(crate::console::Level::Warn, format!("decoration: forest_rock failed \
                            for chunk {cx},{cz}: {e}; \
                            skipping {} partial cell(s)",
-                          e.partial_cells.len());
+                          e.partial_cells.len()));
                 return;
             }
         };
@@ -15520,10 +15520,10 @@ impl Gen {
                     static LOGGED: std::sync::Once =
                         std::sync::Once::new();
                     LOGGED.call_once(|| {
-                        eprintln!(
+                        crate::console::log(crate::console::Level::Warn, format!(
                             "velors melon pile: {e} \
                              (further melon errors \
-                             suppressed this process)");
+                             suppressed this process)"));
                     });
                 }
             }
@@ -16042,7 +16042,7 @@ impl Gen {
                     }
                 }
             }
-            Err(e) => eprintln!("{what} attempts: {e}"),
+            Err(e) => crate::console::log(crate::console::Level::Warn, format!("{what} attempts: {e}")),
         }
     }
 
@@ -16106,7 +16106,7 @@ impl Gen {
             Ok(Some(attempt)) => self.stamp_feature_cells(
                 overlay, bounds, attempt.outcome.final_cells()),
             Ok(None) => {}
-            Err(e) => eprintln!("{what} attempt: {e}"),
+            Err(e) => crate::console::log(crate::console::Level::Warn, format!("{what} attempt: {e}")),
         }
     }
 
@@ -16422,8 +16422,8 @@ impl Gen {
             else {
                 // Non-finite noise: no count invented,
                 // the arm stamps nothing this chunk.
-                eprintln!("bamboo: non-finite query.noise \
-                           {noise} for chunk {cx},{cz}");
+                crate::console::log(crate::console::Level::Warn, format!("bamboo: non-finite query.noise \
+                           {noise} for chunk {cx},{cz}"));
                 continue;
             };
             let Some(attempt_y) = contract.attempt_y
@@ -16710,10 +16710,10 @@ impl Gen {
                         static LOGGED: std::sync::Once =
                             std::sync::Once::new();
                         LOGGED.call_once(|| {
-                            eprintln!(
+                            crate::console::log(crate::console::Level::Warn, format!(
                                 "bamboo placement: {e} \
                                  (further bamboo errors \
-                                 suppressed this process)");
+                                 suppressed this process)"));
                         });
                     }
                 }
@@ -16794,7 +16794,7 @@ impl Gen {
             Ok(placements) => self.stamp_vine_placements(
                 overlay, bounds, &mut snapshot,
                 &placements),
-            Err(e) => eprintln!("jungle vines attempts: {e}"),
+            Err(e) => crate::console::log(crate::console::Level::Warn, format!("jungle vines attempts: {e}")),
         }
     }
 
@@ -17032,9 +17032,9 @@ impl Gen {
                         }
                     }
                 }
-                Err(e) => eprintln!(
+                Err(e) => crate::console::log(crate::console::Level::Warn, format!(
                     "ice_patch: attempt failed for chunk \
-                     {cx},{cz}: {e}"),
+                     {cx},{cz}: {e}")),
             }
         }
     }
@@ -17173,8 +17173,8 @@ impl Gen {
         let contract =
             iceberg_rate_contract(IcebergEdition::Bedrock);
         if let Err(e) = contract.validate() {
-            eprintln!("iceberg: rate contract invalid for \
-                       chunk {cx},{cz}: {e}; not stamping");
+            crate::console::log(crate::console::Level::Warn, format!("iceberg: rate contract invalid for \
+                       chunk {cx},{cz}: {e}; not stamping"));
             return;
         }
         // Bedrock contract shape: exactly one try, a
@@ -17186,9 +17186,9 @@ impl Gen {
         let (Some(attempt), Some(blue_share)) =
             (contract.tries.first(), contract.blue_share_of_try)
         else {
-            eprintln!("iceberg: Bedrock contract without \
+            crate::console::log(crate::console::Level::Warn, format!("iceberg: Bedrock contract without \
                        its single try/blue share for chunk \
-                       {cx},{cz}; not stamping");
+                       {cx},{cz}; not stamping"));
             return;
         };
         if contract.tries.len() != 1
@@ -17196,9 +17196,9 @@ impl Gen {
             || attempt.kind.is_some()
             || blue_share.0 != 1
         {
-            eprintln!("iceberg: Bedrock contract shape \
+            crate::console::log(crate::console::Level::Warn, format!("iceberg: Bedrock contract shape \
                        drifted for chunk {cx},{cz}; \
-                       not stamping");
+                       not stamping"));
             return;
         }
         let mut frng = crate::features::LegacyRandom::new(
@@ -17314,8 +17314,8 @@ impl Gen {
         {
             Ok(outcome) => outcome,
             Err(e) => {
-                eprintln!("iceberg: placement failed for \
-                           chunk {cx},{cz} at {x},{z}: {e}");
+                crate::console::log(crate::console::Level::Warn, format!("iceberg: placement failed for \
+                           chunk {cx},{cz} at {x},{z}: {e}"));
                 return;
             }
         };
@@ -17941,9 +17941,9 @@ impl Gen {
                 &mut staged, cx, cz, &density_grid, terrain_ids)
         };
         if let Err(e) = fill_result {
-            eprintln!("terrain: Velors noise fill failed \
+            crate::console::log(crate::console::Level::Warn, format!("terrain: Velors noise fill failed \
                        chunk {cx},{cz}: {e:?}; discarding \
-                       partial chunk, no-caves fill retry");
+                       partial chunk, no-caves fill retry"));
             staged = stage::new_overworld_chunk(cx, cz)
                 .unwrap_or_else(|e| panic!(
                     "material_stage chunk {cx},{cz} \
@@ -17953,9 +17953,9 @@ impl Gen {
                     &mut staged, cx, cz, &density_grid,
                     terrain_ids)
             {
-                eprintln!("terrain: no-caves fill retry \
+                crate::console::log(crate::console::Level::Warn, format!("terrain: no-caves fill retry \
                            failed chunk {cx},{cz}: {e:?}; \
-                           walking fresh empty chunk");
+                           walking fresh empty chunk"));
                 staged = stage::new_overworld_chunk(cx, cz)
                     .unwrap_or_else(|e| panic!(
                         "material_stage chunk {cx},{cz} \
@@ -17997,9 +17997,9 @@ impl Gen {
         self.surface_walk_rule = walk_rule;
         self.surface_shared = walk_shared;
         if let Err(e) = walk_result {
-            eprintln!("material_stage: build_surface walk \
+            crate::console::log(crate::console::Level::Warn, format!("material_stage: build_surface walk \
                        failed for chunk {cx},{cz}: {e}; \
-                       extracting seeded terrain unskinned");
+                       extracting seeded terrain unskinned"));
         }
         let staged = Rc::new(staged);
         self.staged_cache.insert(key, staged.clone());
@@ -18131,10 +18131,10 @@ impl Gen {
                     }
                     let Some(runtime) =
                         self.sentinel_runtime(id) else {
-                        eprintln!("material_stage: unknown \
+                        crate::console::log(crate::console::Level::Warn, format!("material_stage: unknown \
                                    sentinel {id:?} at chunk \
                                    {cx},{cz} local {lx},{y},{lz}; \
-                                   cell skipped");
+                                   cell skipped"));
                         continue;
                     };
                     // Cell index authority is live48
@@ -18718,7 +18718,7 @@ impl Gen {
                 std::env::var_os("VELORS_BLUE_ICE_AUDIT")
                     .is_some_and(|v| !v.is_empty() && v.to_str() != Some("0"))
             }) {
-                eprintln!(concat!(
+                crate::console::log(crate::console::Level::Warn, format!(concat!(
                     "blue_ice audit: chunk=({}, {}) ",
                     "origin_chunk=({}, {}) ",
                     "origin={:?} placed={} ",
@@ -18730,7 +18730,7 @@ impl Gen {
                     counts.cells, counts.already_blue,
                     counts.protected, counts.clipped,
                     counts.deferred,
-                    counts.attempted_cells());
+                    counts.attempted_cells()));
             }
             for (lx, y, lz) in local_cells {
                 chunk.set_block(lx, y, lz, rt);
@@ -20669,7 +20669,7 @@ impl Gen {
             match crate::biome_params::vanilla_spawn_search_centre(self.seed) {
                 Ok(centre) => centre,
                 Err(e) => {
-                    eprintln!("spawn finder: {e}; centre falls back to [0, 0]");
+                    crate::console::log(crate::console::Level::Warn, format!("spawn finder: {e}; centre falls back to [0, 0]"));
                     [0, 0]
                 }
             };

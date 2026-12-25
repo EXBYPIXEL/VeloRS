@@ -1,0 +1,17 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "velors showcase UI",
+    "description": "Custom JSON UI screens for the showcase plugin (ui.custom)",
+    "uuid": "8f2c1a40-5b6d-4e7a-9c01-2d3e4f5a6b7c",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 50]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "9a3d2b51-6c7e-4f8b-ad12-3e4f5a6b7c8d",
+      "version": [1, 0, 0]
+    }
+  ]
+}

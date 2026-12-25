@@ -21,7 +21,7 @@ for a in "\$@"; do
     *) args+=("\$a") ;;
   esac
 done
-exec "$ROOT/tools/zig/zig" cc -target x86_64-windows-gnu -Wl,/force:multiple "\${args[@]}"
+exec "$ROOT/tools/zig/zig" cc -target x86_64-windows-gnu "\${args[@]}"
 EOF
   cat > dist/x86_64-w64-mingw32-dlltool <<EOF
 #!/bin/bash

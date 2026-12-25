@@ -1080,8 +1080,35 @@ pub mod console {
     /// Infer (level, module) from a raw server log line such as
     /// `[chat] <Steve> hi`, `[!] bad packet`, `[+] Steve spawned`.
     pub fn classify(raw: &str) -> (Level, &'static str) {
+        // Periodic diagnostics (server.rs tick loop: [mspt]
+        // every 100 ticks, [net] queue health every 200) are
+        // Debug, not Info: at Info they flooded the live
+        // console every ~5s, burying chat/joins/command
+        // replies and redrawing above the prompt constantly
+        // (issue #5). `log-level=debug` brings them back on
+        // desktop, file log and the Android mirror alike.
+        // [packet-timings] only fires on a slow tick / packet
+        // burst, so it stays visible as Warn.
+        if raw.starts_with("[mspt]") || raw.starts_with("[net]") {
+            return (Level::Debug, "velors::server");
+        }
+        if raw.starts_with("[packet-timings]") {
+            return (Level::Warn, "velors::server");
+        }
         let lower = raw.to_ascii_lowercase();
-        if raw.starts_with("[!]") || lower.contains("panic") || lower.contains("failed") {
+        // `[worldgen] [!] ...` / `[mobai] [!] ...`: the error
+        // marker after a leading [tag] is still an error, not
+        // Info (startup failures printed INFO then ERROR for
+        // the same line). Only the first tag is stripped, so
+        // a chat line containing [!] later stays Info.
+        let after_tag = match raw.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+            Some((_, rest)) => rest,
+            None => raw,
+        };
+        if raw.starts_with("[!]") || after_tag.starts_with("[!]")
+            || lower.contains("panic")
+            || lower.contains("failed")
+        {
             return (Level::Error, "velors::server");
         }
         if lower.contains("warn") || lower.contains("bad ") || lower.contains("unparsed") {
@@ -1289,6 +1316,13 @@ pub mod console {
             assert_eq!(classify("[!] boom").0, Level::Error);
             assert_eq!(classify("[chat] <a> hi").1, "velors::chat");
             assert_eq!(classify("Listening on UDP 0.0.0.0:19132").0, Level::Info);
+            // Periodic diagnostics must not flood the Info
+            // console (issue #5); slow-tick timings stay visible.
+            assert_eq!(classify("[mspt] MSPT avg 1.0ms").0, Level::Debug);
+            assert_eq!(classify("[net] tick 200 outbound queues []").0, Level::Debug);
+            assert_eq!(classify("[packet-timings] tick 9 totals []").0, Level::Warn);
+            assert_eq!(classify("[worldgen] [!] cannot start").0, Level::Error);
+            assert_eq!(classify("[chat] <a> [!] hi").0, Level::Info);
         }
 
         #[test]

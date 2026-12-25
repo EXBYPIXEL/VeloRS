@@ -18,6 +18,19 @@ pub(in crate::worldgen) struct FeatureResources {
     pub(in crate::worldgen) state_providers: BTreeMap<String, String>,
     /// Block properties, support, collision and survival for placement checks.
     pub(in crate::worldgen) blocks: Option<super::super::generator_blocks::BlockBehavior>,
+    /// Property/placement tables derived from the prepared behaviours
+    /// when the bundle has no exported `blocks/` tables. Decoration and
+    /// live features bind state providers from this; survival/support/
+    /// collision queries then answer from the behaviours themselves.
+    pub(in crate::worldgen) derived: Option<DerivedBlocks>,
+}
+
+/// The derived half of [`FeatureResources::derived`].
+pub(in crate::worldgen) struct DerivedBlocks {
+    pub(in crate::worldgen) properties:
+        crate::block_properties::BlockPropertiesRegistry<'static>,
+    pub(in crate::worldgen) double_plants: BTreeSet<String>,
+    pub(in crate::worldgen) mossy_carpets: BTreeSet<String>,
 }
 
 /// Raw structure, structure-set and template-pool resources.
@@ -219,6 +232,37 @@ pub(super) fn build_tags(
     }
     Ok(built.tags)
 }
+impl DerivedBlocks {
+    fn from_behaviours(
+        registry: &'static BlockRegistry,
+        behaviours: &crate::level::Behaviours,
+    ) -> Result<Self, GeneratorError> {
+        use crate::level::{BlockId, classes::Class};
+        let properties =
+            crate::block_properties::BlockPropertiesRegistry::from_behaviours(
+                registry, behaviours,
+            )
+            .map_err(|e| resource(format!("derived block properties: {e}")))?;
+        let mut double_plants = BTreeSet::new();
+        let mut mossy_carpets = BTreeSet::new();
+        for index in 0..behaviours.table.block_count() {
+            let block = BlockId(index as u16);
+            let data = behaviours.block_data(block);
+            let name = behaviours.table.info(block).name.to_string();
+            if data.is(Class::DoublePlant) {
+                double_plants.insert(name.clone());
+            }
+            if data.is(Class::MossyCarpet) {
+                mossy_carpets.insert(name);
+            }
+        }
+        Ok(Self {
+            properties,
+            double_plants,
+            mossy_carpets,
+        })
+    }
+}
 impl GeneratorData {
     /// Load a worldgen bundle directory. Required files are JSON objects mapping
     /// resource identifiers to the resource's JSON text: `noises`, `densities`,
@@ -234,9 +278,33 @@ impl GeneratorData {
     pub fn load(dir: &Path, registry: &'static BlockRegistry) -> Result<Arc<Self>, GeneratorError> {
         Self::load_with(dir, registry, &WorldgenOverrides::default())
     }
+    /// `load` with the prepared-resources directory beside the bundle:
+    /// the block behaviours live there (`block-behaviours.json` and
+    /// friends), not in the bundle's parent. Production java-engine
+    /// callers pass it; without it only the legacy parent layout is read.
+    pub fn load_with_resources(
+        dir: &Path,
+        resources_dir: &Path,
+        registry: &'static BlockRegistry,
+    ) -> Result<Arc<Self>, GeneratorError> {
+        Self::load_inner(
+            dir,
+            Some(resources_dir),
+            registry,
+            &WorldgenOverrides::default(),
+        )
+    }
     /// `load` with a world's data packs over the bundles (see `overrides`).
     pub fn load_with(
         dir: &Path,
+        registry: &'static BlockRegistry,
+        ov: &WorldgenOverrides,
+    ) -> Result<Arc<Self>, GeneratorError> {
+        Self::load_inner(dir, None, registry, ov)
+    }
+    fn load_inner(
+        dir: &Path,
+        resources_dir: Option<&Path>,
         registry: &'static BlockRegistry,
         ov: &WorldgenOverrides,
     ) -> Result<Arc<Self>, GeneratorError> {
@@ -268,11 +336,28 @@ impl GeneratorData {
         // threads of their own.
         let (ground_askers_tx, ground_askers_rx) = std::sync::mpsc::channel();
         let behaviours = loading({
-            let root = dir.parent().map(Path::to_owned);
+            // Prepared resources first (the installed layout: bundle and
+            // resources are siblings), then the legacy bundle-parent
+            // layout the tests use.
+            let roots: Vec<std::path::PathBuf> = resources_dir
+                .map(Path::to_owned)
+                .into_iter()
+                .chain(dir.parent().map(Path::to_owned))
+                .collect();
             move || {
-                let behaviours = root
+                let behaviours = roots
+                    .iter()
                     .filter(|root| root.join("block-behaviours.json").exists())
-                    .and_then(|root| crate::level::Behaviours::load(registry, &root).ok())
+                    .find_map(|root| {
+                        crate::level::Behaviours::load(registry, root)
+                            .map_err(|e| {
+                                eprintln!(
+                                    "Velors: block behaviours in {} failed to load: {e}",
+                                    root.display()
+                                )
+                            })
+                            .ok()
+                    })
                     .map(Arc::new);
                 let askers = behaviours
                     .as_deref()
@@ -399,19 +484,40 @@ impl GeneratorData {
                 .collect(),
         )
         .map_err(|e| resource(format!("carving blocks: {e}")))?;
+        let behaviours = joined(behaviours);
         let feature_resources = match (
             read_optional_bundle(dir, ov, "features")?,
             read_optional_bundle(dir, ov, "placed_features")?,
         ) {
-            (Some(features), Some(placed)) => Some(FeatureResources {
-                features,
-                placed,
-                feature_tags: read_optional_bundle(dir, ov, "feature_tags")?.unwrap_or_default(),
-                blocks: joined(blocks)?,
-                fluid_tags,
-                state_providers: read_optional_bundle(dir, ov, "state_providers")?
-                    .unwrap_or_default(),
-            }),
+            (Some(features), Some(placed)) => {
+                let blocks = joined(blocks)?;
+                // Decoration cannot bind state providers without either
+                // the exported block tables or the prepared behaviours
+                // to derive them from. Refuse here, at load, instead of
+                // reporting the engine live and failing mid-generation.
+                let derived = match (&blocks, &behaviours) {
+                    (Some(_), _) => None,
+                    (None, Some(behaviours)) => Some(DerivedBlocks::from_behaviours(
+                        registry, behaviours,
+                    )?),
+                    (None, None) => {
+                        return Err(resource(
+                            "feature resources present but neither blocks/ tables                              nor prepared block behaviours are available;                              decoration cannot bind",
+                        ));
+                    }
+                };
+                Some(FeatureResources {
+                    features,
+                    placed,
+                    feature_tags: read_optional_bundle(dir, ov, "feature_tags")?
+                        .unwrap_or_default(),
+                    blocks,
+                    derived,
+                    fluid_tags,
+                    state_providers: read_optional_bundle(dir, ov, "state_providers")?
+                        .unwrap_or_default(),
+                })
+            }
             _ => None,
         };
         let structures = joined(structures)?;
@@ -427,7 +533,6 @@ impl GeneratorData {
             }),
             _ => None,
         };
-        let behaviours = joined(behaviours);
         Ok(Arc::new(Self {
             behaviours,
             structure_resources,

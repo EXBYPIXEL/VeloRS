@@ -20,9 +20,16 @@
 //! hints and bold-cyan command highlighting when stdin is a TTY.
 //! Async log lines print ABOVE the live prompt through rustyline's
 //! ExternalPrinter, so they never garble the line being typed.
-//! When stdin is a pipe (hosting panel / script) or console-tty=false
-//! it falls back to plain line reading, like Pumpkin's non-TTY mode,
-//! and commands still execute. Command replies (help/list/version/
+//! When stdin is a pipe (hosting panel / script), stdout is not a
+//! TTY (redirected log), TERM is dumb/unset (rustyline always emits
+//! ANSI), or console-tty=false, it falls back to plain line
+//! reading, like Pumpkin's non-TTY mode, and commands still
+//! execute. The plain console shows a `$ ` prompt only when stdin
+//! is a real terminal (Windows / dumb TERM / console-tty=false),
+//! never into a pipe, so panel logs stay clean. The same binary
+//! therefore behaves the same over SSH with a TTY (`ssh -t`,
+//! rustyline), SSH without one (plain lines), a panel pipe, and
+//! systemd (plain lines, SIGTERM stop). Command replies (help/list/version/
 //! stop) print without timestamp/level prefix, Pumpkin-style.
 //! Console commands: help, plugins, list, say, version, reload, noai, stop.
 //! Any other line is first routed to `ServerHandle::console_command`
@@ -337,6 +344,31 @@ fn paint(color: NamedColor, text: &str) -> String {
     console::paint(color, text)
 }
 
+/// Reply to a tick-thread command (reload/plugins/access/plugin
+/// route): success text plain, but the timeout/stopping strings
+/// those calls return on failure are painted red and explained,
+/// so a frozen tick thread never looks like a silent success or
+/// an unknown command (issue #5: an unknown word typed during
+/// startup chunk generation blocked the console 15s and then
+/// printed a bare `console command timed out`).
+fn reply_tick_command(out: String) {
+    if out.ends_with("timed out") {
+        console::reply(paint(
+            NamedColor::Red,
+            &format!(
+                "{}: the server tick thread did not answer in time                  (busy or wedged); the command may still run.                  Type 'tps' to check tick health.",
+                out
+            ),
+        ));
+    } else if out.contains("failed: server is stopping") {
+        console::reply(paint(NamedColor::Red, &out));
+    } else if out.trim().is_empty() {
+        console::reply(paint(NamedColor::Gray, "(command executed, no output)"));
+    } else {
+        console::reply(out);
+    }
+}
+
 /// Execute one console line. Returns false when the console should exit
 /// (stop requested).
 fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
@@ -469,8 +501,7 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
         }
         "reload" => {
             console::log(Level::Info, "Reloading server.properties...");
-            let summary = handle.reload_config();
-            console::reply(summary);
+            reply_tick_command(handle.reload_config());
             true
         }
         // Velors No AI switch (velors-core no_ai): bare/status reports it,
@@ -493,12 +524,12 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
             } else {
                 format!("{} {}", cmd, args)
             };
-            console::reply(handle.access_command(&line));
+            reply_tick_command(handle.access_command(&line));
             true
         }
         "plugins" | "pl" => {
             let argv: Vec<String> = args.split_whitespace().map(str::to_string).collect();
-            console::reply(handle.plugins_command(argv));
+            reply_tick_command(handle.plugins_command(argv));
             true
         }
         "stop" if no_arg_usage(&cmd, args).is_some() => {
@@ -535,9 +566,7 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
                 format!("{} {}", other, args)
             };
             if let Some(out) = handle.console_command(&routed) {
-                if !out.trim().is_empty() {
-                    console::reply(out);
-                }
+                reply_tick_command(out);
                 return true;
             }
             // Pumpkin dispatcher error shape, then the honest note.
@@ -897,7 +926,20 @@ fn run_console(handle: Arc<ServerHandle>, config: &Config, shutdown_tx: Shutdown
     }
     #[cfg(unix)]
     {
-        if config.console_tty && std::io::stdin().is_terminal() {
+        // rustyline needs BOTH ends on a real terminal: stdin
+        // TTY + stdout redirected (`velors > server.log` in an
+        // SSH session) used to draw the prompt and ANSI editing
+        // sequences into the log file, and TERM=dumb/unset
+        // terminals (some panels/SSH clients) got ANSI escapes
+        // they cannot render, since rustyline ignores TERM.
+        // Those, a pipe, and console-tty=false all take the
+        // plain console; name the actual reason so operators do
+        // not hunt a panel problem they configured themselves.
+        let term = std::env::var("TERM").unwrap_or_default();
+        let dumb_term = term.trim().is_empty() || term.trim() == "dumb";
+        let stdin_tty = std::io::stdin().is_terminal();
+        let stdout_tty = std::io::stdout().is_terminal();
+        if config.console_tty && stdin_tty && stdout_tty && !dumb_term {
             if run_rustyline_console(&handle, config) {
                 request_shutdown(&shutdown_tx, "console stop");
                 return;
@@ -910,19 +952,18 @@ fn run_console(handle: Arc<ServerHandle>, config: &Config, shutdown_tx: Shutdown
                 "falling back to simple console (commands still work: help/list/say/stop)",
             );
         } else {
-            // Non-TTY fallback (panel/pipe, or console-tty=false):
-            // plain lines, no prompt/highlight; commands execute.
-            // Name the actual reason: "stdin is not a TTY" sent
-            // operators hunting a panel problem when they had set
-            // console-tty=false themselves.
             console::log(
                 Level::Warn,
                 format!(
                     "{}; using simple console (commands still work: help/list/say/stop)",
-                    if config.console_tty {
-                        "stdin is not a TTY"
-                    } else {
+                    if !config.console_tty {
                         "console-tty=false"
+                    } else if !stdin_tty {
+                        "stdin is not a TTY"
+                    } else if !stdout_tty {
+                        "stdout is not a TTY"
+                    } else {
+                        "TERM is dumb or unset"
                     }
                 ),
             );
@@ -957,9 +998,28 @@ const MAX_SIMPLE_CONSOLE_LINE: usize = 64 * 1024;
 /// false on EOF/read error (caller keeps the server running).
 fn run_simple_console(handle: &ServerHandle, config: &Config) -> bool {
     let stdin = std::io::stdin();
+    // Prompt only for a human at a terminal (Windows console,
+    // TERM=dumb, console-tty=false): a pipe/panel must never
+    // get `$ ` bytes in its log stream. Async log lines can
+    // still print over this prompt (no line editor here); the
+    // next prompt redraws after the command, and input itself
+    // is never lost because the terminal echoes it.
+    // Both ends: stdin TTY + stdout redirected to a log file
+    // must not write `$ ` prompt bytes into that file (the
+    // rustyline gate above already requires both; the plain
+    // prompt leaked where the line editor did not).
+    let prompt = stdin.is_terminal() && std::io::stdout().is_terminal();
     let mut reader = stdin.lock();
     run_simple_console_lines(
         &mut reader,
+        || {
+            if prompt {
+                use std::io::Write as _;
+                let mut out = std::io::stdout().lock();
+                let _ = out.write_all(b"$ ");
+                let _ = out.flush();
+            }
+        },
         |line| execute(line, handle, config),
         || {
             console::log(
@@ -983,6 +1043,7 @@ fn run_simple_console(handle: &ServerHandle, config: &Config) -> bool {
 /// `on_oversized` fires once, and the next line runs normally.
 fn run_simple_console_lines<R: BufRead>(
     reader: &mut R,
+    mut on_prompt: impl FnMut(),
     mut execute_line: impl FnMut(&str) -> bool,
     mut on_oversized: impl FnMut(),
 ) -> bool {
@@ -992,6 +1053,7 @@ fn run_simple_console_lines<R: BufRead>(
     let mut buf = Vec::new();
     let mut scratch = Vec::new();
     loop {
+        on_prompt();
         buf.clear();
         // One byte past the cap, so an over-cap line is
         // distinguishable from one that ends exactly at it.
@@ -1522,6 +1584,46 @@ fn save_worldgenerator_choice(
 }
 
 
+/// Bounded drain of counted background cache writes. The
+/// internal 10s limit of `wait_idle_or_report` only bounds its
+/// condvar wait, not acquiring the state lock: called directly
+/// on the failed-start path it was observed to hang the
+/// process for minutes after `failed to start` (SIGTERM queued
+/// by the watcher, console never started, panel/SSH operator
+/// forced to SIGKILL). Run it on its own thread with a hard
+/// recv bound, like the graceful-shutdown drain. Returns
+/// `Some(left)` when writes were still in flight, `None` when
+/// idle or when the drain itself did not answer (logged here).
+fn bounded_background_drain() -> Option<usize> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("velors-background-drain".to_string())
+        .spawn(move || {
+            let left = velors_core::background_writes::wait_idle_or_report(
+                std::time::Duration::from_secs(10),
+            );
+            let _ = tx.send(left);
+        })
+        .is_ok();
+    if !spawned {
+        console::log(
+            Level::Warn,
+            "background cache-write drain thread failed to start; exiting anyway",
+        );
+        return None;
+    }
+    match rx.recv_timeout(std::time::Duration::from_secs(12)) {
+        Ok(left) => left,
+        Err(_) => {
+            console::log(
+                Level::Warn,
+                "Background cache-write drain did not answer within 12s; exiting anyway",
+            );
+            None
+        }
+    }
+}
+
 fn main() {
     // Meta flags / argv validation first: --help and --version
     // must not create a data directory, server.properties or a
@@ -1655,13 +1757,8 @@ fn main() {
             "velors is running an unoptimized debug build. Do not use this build for performance testing; run `cargo run --release` or use a release binary.",
         );
     }
-    console::log(
-        Level::Warn,
-        paint(
-            NamedColor::DarkRed,
-            &format!("velors {}", SOFTWARE_VERSION),
-        ),
-    );
+    // (No bare `WARN velors <version>` line: it duplicated the
+    // Starting line above and read like a warning with no cause.)
     console::log(
         Level::Info,
         format!(
@@ -1707,8 +1804,12 @@ fn main() {
     // for what is still owed there and for direct embedders.)
     let warm_started = std::time::Instant::now();
     let warmed = warm_startup_catalogs();
+    // Debug, not Info: exact catalog counts are developer
+    // detail; the operator-facing startup lines are Starting /
+    // Registry / Started / Server is now running (issue #5
+    // cleaner output). log-level=debug restores it everywhere.
     console::log(
-        Level::Info,
+        Level::Debug,
         format!(
             "Catalogs warmed in {}: {} creative entries, {} recipes ({} java, {} encodable / {} skipped in CraftingData), {} item-catalog entries, CreativeContent packet {} bytes, biome definitions {} bytes, actor identifiers {} bytes; desktop first join pays none of these builds (other lazy caches still build on first use)",
             paint(
@@ -1760,11 +1861,7 @@ fn main() {
             // tick thread); exiting now would abandon them
             // mid-write. Give them the same bounded chance to land
             // as the graceful shutdown path below.
-            if let Some(left) =
-                velors_core::background_writes::wait_idle_or_report(
-                    std::time::Duration::from_secs(10),
-                )
-            {
+            if let Some(left) = bounded_background_drain() {
                 console::log(
                     Level::Warn,
                     format!(
@@ -1867,8 +1964,9 @@ fn main() {
         .name("velors-shutdown-watchdog".to_string())
         .spawn(|| {
             std::thread::sleep(std::time::Duration::from_secs(80));
-            eprintln!(
-                "Shutdown did not finish within 80s; exiting anyway"
+            console::log(
+                Level::Warn,
+                "Shutdown did not finish within 80s; exiting anyway",
             );
             std::process::exit(0);
         })
@@ -1922,44 +2020,16 @@ fn main() {
         );
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
-    // Background cache-snapshot writes (velors-items block facts,
-    // velors-world worldgen block tables) are counted by
-    // velors_core::background_writes; give them a bounded chance to land
-    // before exit so the next start finds the snapshot instead of
-    // re-parsing, without letting a stuck write hang shutdown.
-    // The drain runs on its own thread with a hard recv bound:
-    // its internal 10s limit only bounds the condvar wait, not
-    // acquiring the state lock, and a `stop` was observed to
-    // hang here past every bound after the snapshot landed.
-    // Exit must not depend on that lock.
-    let (drain_tx, drain_rx) = std::sync::mpsc::channel();
-    let drain_spawned = std::thread::Builder::new()
-        .name("velors-shutdown-drain".to_string())
-        .spawn(move || {
-            let left =
-                velors_core::background_writes::wait_idle_or_report(
-                    std::time::Duration::from_secs(10),
-                );
-            let _ = drain_tx.send(left);
-        })
-        .is_ok();
-    let drained = if drain_spawned {
-        drain_rx.recv_timeout(std::time::Duration::from_secs(12))
-    } else {
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
-    };
-    match drained {
-        Ok(Some(left)) => console::log(
+    // Background cache-snapshot writes: bounded drain (see
+    // bounded_background_drain; exit must not depend on that
+    // lock, a `stop` was observed to hang here past every bound).
+    if let Some(left) = bounded_background_drain() {
+        console::log(
             Level::Warn,
             format!(
                 "Exiting with {left} background cache write(s) still in flight; the next start may re-parse those tables"
             ),
-        ),
-        Ok(None) => {}
-        Err(_) => eprintln!(
-            "Background cache-write drain did not answer \
-             within 12s; exiting anyway"
-        ),
+        );
     }
     console::log(Level::Info, paint(NamedColor::Red, "The server has stopped."));
     // Exit explicitly instead of returning from main: the tick,
@@ -2317,6 +2387,7 @@ mod tests {
         let mut oversized = 0;
         let stopped = run_simple_console_lines(
             &mut reader,
+            || {},
             |line| {
                 executed.push(line.trim().to_string());
                 line.trim() != "stop"
@@ -2335,6 +2406,7 @@ mod tests {
         let mut oversized = 0;
         let stopped = run_simple_console_lines(
             &mut reader,
+            || {},
             |_| {
                 executed += 1;
                 true
@@ -2357,6 +2429,7 @@ mod tests {
         let mut oversized = 0;
         let stopped = run_simple_console_lines(
             &mut reader,
+            || {},
             |line| {
                 lengths.push(line.trim().len());
                 true

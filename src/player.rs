@@ -547,6 +547,8 @@ pub struct Player {
     pub dead: bool,
     pub spawnpoint: Option<Vec3>,
     pub spawnpoint_dimension: i32,
+    /// 0 = command/none, 1 = bed, 2 = respawn anchor.
+    pub spawnpoint_kind: i32,
     /// effect name -> (amplifier, ticks left)
     pub effects: HashMap<String, (i32, i64)>,
     pub tags: HashSet<String>,
@@ -865,6 +867,7 @@ impl Player {
             dead: false,
             spawnpoint: None,
             spawnpoint_dimension: 0,
+            spawnpoint_kind: 0,
             effects: HashMap::new(),
             tags: HashSet::new(),
             team: None,
@@ -1378,6 +1381,23 @@ impl Player {
                 bytes,
                 std::sync::atomic::Ordering::Relaxed,
             );
+            // A full session queue drops the batch; that
+            // must never be silent (a dropped control /
+            // inventory / spawn batch corrupts gameplay
+            // invisibly). Count every drop and log
+            // throttled so overload is measurable.
+            static DROPPED_BATCHES:
+                std::sync::atomic::AtomicU64 =
+                std::sync::atomic::AtomicU64::new(0);
+            let dropped = DROPPED_BATCHES.fetch_add(
+                1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if dropped == 1 || dropped % 1000 == 0 {
+                eprintln!(
+                    "[net] outbound queue full: dropped \
+                     batch #{dropped} ({bytes} bytes, \
+                     session {})",
+                    self.addr);
+            }
         }
     }
 
@@ -3038,6 +3058,23 @@ impl Player {
         pos: Vec3,
         on_ground: bool,
     ) -> i32 {
+        self.observe_position(world, pos, on_ground, true)
+    }
+
+    /// `track_peak` is false for physics-predicted samples
+    /// while auth input is driving: prediction can rise above
+    /// every position the client actually occupied (velocity
+    /// derived from a teleport resync jump), inventing fall
+    /// height and +1 damage on exact-height falls. Predicted
+    /// samples may still queue the landing; the peak comes
+    /// only from accepted client / idle-simulated positions.
+    pub fn observe_position(
+        &mut self,
+        world: &dyn BlockAccess,
+        pos: Vec3,
+        on_ground: bool,
+        track_peak: bool,
+    ) -> i32 {
         if self.dead
             || self.sleeping
             || !self.spawned
@@ -3126,7 +3163,38 @@ impl Player {
             let mut queued = 0;
             if self.fall_airborne {
                 if let Some(peak) = self.fall_peak_y {
-                    let dist = peak - pos.1;
+                    // A predicted landing sample can sit below
+                    // the surface it landed on (penetration
+                    // before the grounded probe fires); vanilla
+                    // fall distance ends at the surface, so a
+                    // feet cell that is a full solid cube means
+                    // the surface is its top, not pos.y inside
+                    // it. Partial shapes (slab/bed/hay) keep
+                    // their fractional landing height.
+                    let landing_y = if pos.1.fract() != 0.0
+                        && block_collision_boxes(&feet_block)
+                            .is_none()
+                        && world.is_solid(
+                            feet.0, feet.1, feet.2, self.dimension)
+                    {
+                        feet.1 as f32 + 1.0
+                    } else {
+                        pos.1
+                    };
+                    // Eye-height conversion leaves a ~0.001
+                    // epsilon on accepted client positions
+                    // (peak 14.001 for an exact 10-block fall,
+                    // reproduced live); ceil() must not turn
+                    // that into +1 damage. Snap a distance
+                    // within 0.01 above an integer down to it.
+                    let raw_dist = peak - landing_y;
+                    let dist = if raw_dist > 0.0
+                        && raw_dist.fract() < 0.01
+                    {
+                        raw_dist.floor()
+                    } else {
+                        raw_dist
+                    };
                     // Landing surface is Velors's supporting
                     // block (ground_support::GroundState, set by
                     // the physics step that landed), proximity-
@@ -3185,7 +3253,13 @@ impl Player {
             self.fall_distance = 0.0;
             queued
         } else {
-            let peak = self.fall_peak_y.unwrap_or(pos.1).max(pos.1);
+            let peak = if track_peak {
+                self.fall_peak_y.unwrap_or(pos.1).max(pos.1)
+            } else {
+                // Predicted sample: never raise the peak above
+                // authoritative positions (see observe_position).
+                self.fall_peak_y.unwrap_or(pos.1)
+            };
             self.fall_peak_y = Some(peak);
             self.fall_airborne = true;
             self.fall_distance = (peak - pos.1).max(0.0);
@@ -4131,7 +4205,10 @@ impl Player {
         // client-landing paths physics_step missed). Queued fall
         // damage from physics_step is drained here too, so the
         // idle path can no longer drop it.
-        self.observe_authoritative_position(world, pos, self.state.on_ground);
+        // state.position may be a simulated position here;
+        // it must not raise the fall peak (see physics_step).
+        self.observe_position(
+            world, pos, self.state.on_ground, false);
         let fall = std::mem::take(&mut self.last_fall_damage);
         if fall > 0 && rules.fall_damage {
             tick.events.push(SurvivalEvent::Damage {
@@ -4241,7 +4318,10 @@ impl Player {
             // column (a doused one neither burns nor
             // ignites, cont. 22); straddling both kinds
             // takes the soul amount.
-            if let Some(amount) = campfire_contact {
+            if let Some(amount) = campfire_contact
+                .filter(|_| self.inv.armor_enchant_level(
+                    3, "frost_walker") == 0)
+            {
                 let cause = if amount > 1.0 { "soul_campfire" } else { "campfire" };
                 if self.env_ready(cause, 10) {
                     tick.events.push(SurvivalEvent::Damage {
@@ -5836,7 +5916,16 @@ impl Player {
             );
             vy = jumped.y;
         }
-        self.observe_authoritative_position(world, new_pos, grounded);
+        // Simulated sample (predicted or idle): landing may
+        // queue here, but the fall peak must come only from
+        // accepted client positions / teleport seed /
+        // knockback apex. Simulation velocity can be a
+        // teleport-resync jump artefact; letting it raise
+        // the peak invented fall height (+1 damage on exact
+        // falls, reproduced live after the auth-only fix
+        // because idle physics + survival tick still fed
+        // simulated positions as authoritative).
+        self.observe_position(world, new_pos, grounded, false);
         if !flying && !medium {
             // Velors `travel_in_air` gravity/drag slice via
             // velors-world `living_air` (Bedrock numbers:
@@ -9096,6 +9185,20 @@ mod survival_tests {
             assert_eq!(p.last_fall_damage, want);
             assert!(!p.fall_airborne);
         }
+        // Predicted samples (track_peak=false) must not invent
+        // fall height: a teleport-resync velocity jump made
+        // prediction rise 0.42 above the teleport destination
+        // and exact 10/4/3-block falls dealt +1 damage.
+        for (fall, want) in [(3.0, 0), (4.0, 1), (10.0, 7)] {
+            let mut p = player();
+            p.observe_authoritative_position(
+                &world, (0.5, 64.0, 0.5), false);
+            p.observe_position(
+                &world, (0.5, 64.42, 0.5), false, false);
+            let queued = p.observe_authoritative_position(
+                &world, (0.5, 64.0 - fall, 0.5), true);
+            assert_eq!(queued, want, "predicted-peak fall {fall}");
+        }
         // Landing modifiers.
         assert_eq!(fall_damage_amount(23.0, Some("minecraft:hay_block"), 0, false, false), 4);
         assert_eq!(fall_damage_amount(23.0, Some("minecraft:water"), 0, false, false), 0);
@@ -11169,7 +11272,7 @@ mod tests_072_gamemode {
 pub fn bubble_column_vy(block_below: &str, at_surface: bool) -> Option<f64> {
     match short_block(block_below) {
         "soul_sand" => Some(if at_surface { 1.8 } else { 0.7 }),
-        "magma_block" => Some(if at_surface { -0.9 } else { -0.7 }),
+        "magma_block" => Some(if at_surface { -0.9 } else { -0.3 }),
         _ => None,
     }
 }
@@ -13397,8 +13500,8 @@ mod tests_filler_player_pure {
         close(bubble_column_drag_vy(1.75, "soul_sand", true), 1.8);
         // Magma steps down 0.03/tick toward -0.7 (surface -0.9).
         close(bubble_column_drag_vy(0.0, "minecraft:magma_block", false), -0.03);
-        close(bubble_column_drag_vy(-0.69, "magma_block", false), -0.7);
-        close(bubble_column_drag_vy(-2.0, "magma_block", false), -0.7);
+        close(bubble_column_drag_vy(-0.29, "magma_block", false), -0.3);
+        close(bubble_column_drag_vy(-2.0, "magma_block", false), -0.3);
         close(bubble_column_drag_vy(-0.88, "magma_block", true), -0.9);
         // Embedded state is not part of the block identity.
         close(bubble_column_drag_vy(0.0, "minecraft:soul_sand[x=1]", false), 0.06);

@@ -27,7 +27,7 @@ fn a_stacks_own_blocks_attacks_component_counts() {
     let b = parse(json!({
         "block_delay_seconds": 0.0,
         "disable_cooldown_scale": 0.0,
-        "damage_reductions": [{"velorstal_blocking_angle": 180.0, "base": -0.5, "factor": 0.5}],
+        "damage_reductions": [{"horizontal_blocking_angle": 180.0, "base": -0.5, "factor": 0.5}],
         "item_damage": {"threshold": 1.0e9, "base": 0.0, "factor": 0.0},
         "bypassed_by": "#minecraft:bypasses_armor",
     }));

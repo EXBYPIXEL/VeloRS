@@ -736,6 +736,7 @@ use rayon::prelude::*;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 pub type DVec3 = [f64; 3];
 
@@ -1745,6 +1746,8 @@ pub fn entity_health(short: &str) -> f64 {
         "iron_golem" => 100.0,
         "warden" => 500.0,
         "ender_dragon" => 200.0,
+        // Vanilla end crystal: 1 HP, any hit detonates it.
+        "ender_crystal" | "end_crystal" => 1.0,
         "wither" => 300.0,
         "ravager" => 100.0,
         _ => 20.0,
@@ -2527,7 +2530,803 @@ pub enum AiOwner {
     #[default]
     Java,
     Bedrock,
+    /// No AI at all (plugin `ai: "none"` / Paper `setAI(false)`
+    /// analogue): body physics (gravity, knockback, fire) still
+    /// ticks, no goal ever decides movement or attacks.
+    None,
+    /// A plugin-registered data-driven profile
+    /// ([`PluginAiProfile`]) decides. Runs even when the
+    /// server-wide `mob-ai-enabled` toggle is off: that toggle
+    /// gates the vanilla engines, never a plugin's own AI.
+    Plugin,
 }
+
+// ---------------------------------------------------------------------------
+// Plugin AI profiles (Plugin API expansion)
+//
+// Architecture borrowed (ideas only, own implementation) from
+// Paper's MobGoals (priority-ordered goals, add/remove) and
+// PocketMine's entity model (core ships almost no mob AI, so
+// plugins supply behaviour). Difference that matters here:
+// goals are *data*, registered once and executed by this tick
+// loop — a subprocess plugin pays zero per-tick pipe round-trips
+// per mob, so hundreds of plugin-AI mobs cost like vanilla mobs.
+// A profile can be a donor mob's behaviour template
+// (`vanilla:zombie` on a pig), a hand-composed goal list, or a
+// donor template with goals added/removed.
+// ---------------------------------------------------------------------------
+
+/// Goal types a plugin may compose. Names are the wire names in
+/// `ai.register` / `entity.spawn {ai: …}` / `entity.set_ai`.
+pub const PLUGIN_GOAL_TYPES: &[&str] = &[
+    "melee_attack", "ranged_attack", "follow_player",
+    "flee_player", "flee_hurt", "wander", "patrol", "guard",
+    "look_at_player", "idle",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginGoalKind {
+    MeleeAttack,
+    RangedAttack,
+    FollowPlayer,
+    FleePlayer,
+    FleeHurt,
+    Wander,
+    Patrol,
+    Guard,
+    LookAtPlayer,
+    Idle,
+}
+
+impl PluginGoalKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PluginGoalKind::MeleeAttack => "melee_attack",
+            PluginGoalKind::RangedAttack => "ranged_attack",
+            PluginGoalKind::FollowPlayer => "follow_player",
+            PluginGoalKind::FleePlayer => "flee_player",
+            PluginGoalKind::FleeHurt => "flee_hurt",
+            PluginGoalKind::Wander => "wander",
+            PluginGoalKind::Patrol => "patrol",
+            PluginGoalKind::Guard => "guard",
+            PluginGoalKind::LookAtPlayer => "look_at_player",
+            PluginGoalKind::Idle => "idle",
+        }
+    }
+    fn parse(raw: &str) -> Option<Self> {
+        Some(match raw.trim().to_lowercase().replace('-', "_").as_str() {
+            "melee_attack" | "melee" | "attack" => Self::MeleeAttack,
+            "ranged_attack" | "ranged" | "shoot" => Self::RangedAttack,
+            "follow_player" | "follow" => Self::FollowPlayer,
+            "flee_player" | "flee" | "avoid_player" => Self::FleePlayer,
+            "flee_hurt" | "panic" => Self::FleeHurt,
+            "wander" | "stroll" | "random_stroll" => Self::Wander,
+            "patrol" => Self::Patrol,
+            "guard" => Self::Guard,
+            "look_at_player" | "look" | "look_at" => Self::LookAtPlayer,
+            "idle" | "stand" => Self::Idle,
+            _ => return None,
+        })
+    }
+}
+
+/// Who a combat/follow goal may target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginTarget {
+    Players,
+    HostileMobs,
+    PassiveMobs,
+    Mobs,
+    All,
+}
+
+impl PluginTarget {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PluginTarget::Players => "players",
+            PluginTarget::HostileMobs => "hostile_mobs",
+            PluginTarget::PassiveMobs => "passive_mobs",
+            PluginTarget::Mobs => "mobs",
+            PluginTarget::All => "all",
+        }
+    }
+    fn parse(raw: &str) -> Option<Self> {
+        Some(match raw.trim().to_lowercase().replace('-', "_").as_str() {
+            "players" | "player" => Self::Players,
+            "hostile_mobs" | "hostile" | "monsters" => Self::HostileMobs,
+            "passive_mobs" | "passive" | "animals" => Self::PassiveMobs,
+            "mobs" | "entities" => Self::Mobs,
+            "all" | "any" => Self::All,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PluginGoal {
+    pub kind: PluginGoalKind,
+    /// Lower runs first (Paper goal priority convention).
+    pub priority: i32,
+    /// Aggro / sensing range in blocks.
+    pub range: f64,
+    pub speed_mult: f64,
+    /// Damage per hit; 0 = use the host mob's own table value.
+    pub damage: f64,
+    pub cooldown_ticks: i64,
+    /// Follow: stop this close. Ranged: back off inside this.
+    pub stop_distance: f64,
+    /// Wander/guard leash radius around home.
+    pub radius: f64,
+    pub target: PluginTarget,
+    /// Patrol waypoints (absolute positions).
+    pub points: Vec<DVec3>,
+    /// Ranged projectile kind (`arrow`, `snowball`, …).
+    pub projectile: String,
+}
+
+impl PluginGoal {
+    fn new(kind: PluginGoalKind, priority: i32) -> Self {
+        PluginGoal {
+            kind,
+            priority,
+            range: match kind {
+                PluginGoalKind::MeleeAttack
+                | PluginGoalKind::Guard => 32.0,
+                PluginGoalKind::RangedAttack => 24.0,
+                PluginGoalKind::FollowPlayer => 24.0,
+                PluginGoalKind::FleePlayer => 12.0,
+                PluginGoalKind::FleeHurt => 16.0,
+                PluginGoalKind::LookAtPlayer => 12.0,
+                _ => 16.0,
+            },
+            speed_mult: match kind {
+                PluginGoalKind::FleePlayer
+                | PluginGoalKind::FleeHurt => 1.3,
+                PluginGoalKind::Wander => 0.7,
+                _ => 1.0,
+            },
+            damage: 0.0,
+            cooldown_ticks: match kind {
+                PluginGoalKind::RangedAttack => 40,
+                _ => 20,
+            },
+            stop_distance: match kind {
+                PluginGoalKind::FollowPlayer => 2.5,
+                PluginGoalKind::RangedAttack => 8.0,
+                _ => 0.0,
+            },
+            radius: match kind {
+                PluginGoalKind::Guard => 16.0,
+                _ => 12.0,
+            },
+            target: PluginTarget::Players,
+            points: Vec::new(),
+            projectile: "arrow".to_string(),
+        }
+    }
+
+    fn from_json(v: &serde_json::Value, default_priority: i32)
+        -> Result<Self, String>
+    {
+        let (kind_raw, obj) = match v {
+            serde_json::Value::String(s) => (s.clone(), None),
+            serde_json::Value::Object(_) => (
+                v.get("type").or_else(|| v.get("goal"))
+                    .and_then(|t| t.as_str()).unwrap_or("")
+                    .to_string(),
+                Some(v),
+            ),
+            _ => return Err(
+                "goal must be a string or an object".into()),
+        };
+        let kind = PluginGoalKind::parse(&kind_raw).ok_or_else(||
+            format!("unknown goal {:?} (want one of {})",
+                    kind_raw, PLUGIN_GOAL_TYPES.join("|")))?;
+        let mut g = PluginGoal::new(kind, default_priority);
+        if let Some(o) = obj {
+            let num = |key: &str, lo: f64, hi: f64,
+                       slot: &mut f64| -> Result<(), String> {
+                if let Some(x) = o.get(key) {
+                    match x.as_f64() {
+                        Some(n) if n.is_finite()
+                            && (lo..=hi).contains(&n) => *slot = n,
+                        _ => return Err(format!(
+                            "goal {} {} must be a number {}..{}",
+                            kind.as_str(), key, lo, hi)),
+                    }
+                }
+                Ok(())
+            };
+            if let Some(p) = o.get("priority") {
+                match p.as_i64() {
+                    Some(n) if (-100..=100).contains(&n) =>
+                        g.priority = n as i32,
+                    _ => return Err(
+                        "goal priority must be an integer -100..100"
+                            .into()),
+                }
+            }
+            num("range", 0.0, 256.0, &mut g.range)?;
+            num("speed_mult", 0.0, 8.0, &mut g.speed_mult)?;
+            num("damage", 0.0, 10_000.0, &mut g.damage)?;
+            num("stop_distance", 0.0, 64.0, &mut g.stop_distance)?;
+            num("radius", 0.0, 512.0, &mut g.radius)?;
+            if let Some(c) = o.get("cooldown_ticks")
+                .or_else(|| o.get("cooldown"))
+            {
+                match c.as_i64() {
+                    Some(n) if (1..=72_000).contains(&n) =>
+                        g.cooldown_ticks = n,
+                    _ => return Err(
+                        "goal cooldown_ticks must be an integer \
+                         1..72000".into()),
+                }
+            }
+            if let Some(t) = o.get("target") {
+                let raw = t.as_str().unwrap_or("");
+                g.target = PluginTarget::parse(raw).ok_or_else(||
+                    format!("unknown goal target {:?} (want \
+                             players|hostile_mobs|passive_mobs|\
+                             mobs|all)", raw))?;
+            }
+            if let Some(p) = o.get("projectile") {
+                let raw = p.as_str().unwrap_or("");
+                let short = raw.rsplit(':').next().unwrap_or(raw);
+                if short.is_empty() || short.len() > 64
+                    || !short.chars().all(|c|
+                        c.is_ascii_alphanumeric() || c == '_')
+                {
+                    return Err(format!(
+                        "bad projectile {:?}", raw));
+                }
+                g.projectile = short.to_string();
+            }
+            if let Some(pts) = o.get("points") {
+                let arr = pts.as_array().ok_or(
+                    "patrol points must be an array")?;
+                if arr.len() > 64 {
+                    return Err("patrol points > 64".into());
+                }
+                for p in arr {
+                    let coord = |i: usize, k: &str| -> Option<f64> {
+                        p.get(i).and_then(|x| x.as_f64())
+                            .or_else(|| p.get(k)
+                                .and_then(|x| x.as_f64()))
+                            .filter(|n| n.is_finite()
+                                && n.abs() <= 30_000_000.0)
+                    };
+                    match (coord(0, "x"), coord(1, "y"),
+                           coord(2, "z")) {
+                        (Some(x), Some(y), Some(z)) =>
+                            g.points.push([x, y, z]),
+                        _ => return Err(
+                            "patrol point must be [x,y,z] or \
+                             {x,y,z}".into()),
+                    }
+                }
+            }
+        }
+        if g.kind == PluginGoalKind::Patrol && g.points.is_empty() {
+            return Err("patrol goal needs points".into());
+        }
+        Ok(g)
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut o = serde_json::json!({
+            "type": self.kind.as_str(),
+            "priority": self.priority,
+            "range": self.range,
+            "speed_mult": self.speed_mult,
+            "damage": self.damage,
+            "cooldown_ticks": self.cooldown_ticks,
+            "stop_distance": self.stop_distance,
+            "radius": self.radius,
+            "target": self.target.as_str(),
+        });
+        if !self.points.is_empty() {
+            o["points"] = serde_json::json!(self.points);
+        }
+        if self.kind == PluginGoalKind::RangedAttack {
+            o["projectile"] = serde_json::json!(self.projectile);
+        }
+        o
+    }
+}
+
+/// One registered plugin AI: a priority-ordered goal list plus
+/// profile-wide multipliers. Shared by `Arc` across every mob
+/// using it — registering once and spawning a thousand mobs
+/// clones only the `Arc`.
+#[derive(Clone, Debug)]
+pub struct PluginAiProfile {
+    pub name: String,
+    pub goals: Vec<PluginGoal>,
+    pub speed_mult: f64,
+    pub damage_mult: f64,
+}
+
+impl PluginAiProfile {
+    /// Parse `{goals:[…], speed_mult?, damage_mult?}` or a bare
+    /// goal array. At most 32 goals (a profile is a behaviour,
+    /// not a program).
+    pub fn from_json(name: &str, v: &serde_json::Value)
+        -> Result<Self, String>
+    {
+        let (goals_v, obj) = match v {
+            serde_json::Value::Array(_) => (v.clone(), None),
+            serde_json::Value::Object(_) => (
+                v.get("goals").cloned()
+                    .unwrap_or_else(|| serde_json::json!([])),
+                Some(v),
+            ),
+            _ => return Err(
+                "ai profile must be an object or a goal array"
+                    .into()),
+        };
+        let arr = goals_v.as_array()
+            .ok_or("ai goals must be an array")?;
+        if arr.is_empty() || arr.len() > 32 {
+            return Err("ai profile needs 1..32 goals".into());
+        }
+        let mut goals = Vec::with_capacity(arr.len());
+        for (i, gv) in arr.iter().enumerate() {
+            goals.push(PluginGoal::from_json(
+                gv, (i as i32 + 1) * 10)?);
+        }
+        goals.sort_by_key(|g| g.priority);
+        let mult = |key: &str| -> Result<f64, String> {
+            match obj.and_then(|o| o.get(key)) {
+                None => Ok(1.0),
+                Some(x) => match x.as_f64() {
+                    Some(n) if n.is_finite()
+                        && (0.0..=8.0).contains(&n) => Ok(n),
+                    _ => Err(format!(
+                        "ai {} must be a number 0..8", key)),
+                },
+            }
+        };
+        Ok(PluginAiProfile {
+            name: name.to_string(),
+            goals,
+            speed_mult: mult("speed_mult")?,
+            damage_mult: mult("damage_mult")?,
+        })
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.name,
+            "goals": self.goals.iter()
+                .map(|g| g.to_json()).collect::<Vec<_>>(),
+            "speed_mult": self.speed_mult,
+            "damage_mult": self.damage_mult,
+        })
+    }
+
+    /// Behaviour template of a donor mob: the donor's category /
+    /// behaviour / follow range / speed / damage table become a
+    /// composable goal list another species can wear (a pig with
+    /// zombie AI chases and bites like a zombie; it does not
+    /// gain zombie-only species systems like door-breaking or
+    /// villager conversion — those stay with the real species).
+    pub fn donor(donor_short: &str) -> Option<Self> {
+        let d = mob_def(donor_short)?;
+        let mut goals: Vec<PluginGoal> = Vec::new();
+        macro_rules! push {
+            ($kind:expr, $prio:expr) => {{
+                goals.push(PluginGoal::new($kind, $prio));
+                goals.last_mut().unwrap()
+            }};
+        }
+        match d.behavior {
+            Behavior::Melee | Behavior::Spider
+            | Behavior::Enderman | Behavior::Piglin
+            | Behavior::Slime => {
+                let g = push!(PluginGoalKind::MeleeAttack, 10);
+                g.range = d.follow.max(8.0);
+                g.damage = d.dmg[1];
+            }
+            Behavior::Ranged | Behavior::Witch
+            | Behavior::Blaze | Behavior::Ghast
+            | Behavior::Shulker => {
+                let g = push!(PluginGoalKind::RangedAttack, 10);
+                g.range = d.follow.max(12.0);
+                g.damage = if d.dmg[1] > 0.0 { d.dmg[1] } else { 3.0 };
+            }
+            Behavior::Creeper => {
+                // No fuse system transplant: chase + heavy melee
+                // on a long cooldown is the honest approximation.
+                let g = push!(PluginGoalKind::MeleeAttack, 10);
+                g.range = d.follow.max(8.0);
+                g.damage = 12.0;
+                g.cooldown_ticks = 60;
+            }
+            Behavior::Animal | Behavior::Swim
+            | Behavior::Villager => {
+                push!(PluginGoalKind::FleeHurt, 10);
+            }
+        }
+        if d.category == Category::Passive
+            || d.category == Category::WaterAmbient
+        {
+            push!(PluginGoalKind::FleeHurt, 5);
+        }
+        push!(PluginGoalKind::LookAtPlayer, 40);
+        let w = push!(PluginGoalKind::Wander, 50);
+        w.speed_mult = 0.7;
+        goals.sort_by_key(|g| g.priority);
+        // Dedupe flee_hurt when both arms added it.
+        goals.dedup_by(|a, b| a.kind == b.kind
+            && a.kind == PluginGoalKind::FleeHurt);
+        Some(PluginAiProfile {
+            name: format!("vanilla:{}", d.name),
+            goals,
+            // Donor speed relative to a typical host is applied
+            // per-mob at tick time via goal damage/range; the
+            // profile speed stays neutral so the host body keeps
+            // its own pace unless the plugin scales it.
+            speed_mult: 1.0,
+            damage_mult: 1.0,
+        })
+    }
+
+    /// Compose: donor/base goals, minus `remove` kinds, plus
+    /// `add` goals. This is the "zombie AI but it also guards
+    /// this point and never wanders" one-liner.
+    pub fn compose(mut self, add: &[serde_json::Value],
+                   remove: &[String]) -> Result<Self, String> {
+        if !remove.is_empty() {
+            let mut kinds = Vec::new();
+            for r in remove {
+                kinds.push(PluginGoalKind::parse(r).ok_or_else(||
+                    format!("unknown goal {:?} in remove", r))?);
+            }
+            self.goals.retain(|g| !kinds.contains(&g.kind));
+        }
+        for (i, gv) in add.iter().enumerate() {
+            self.goals.push(PluginGoal::from_json(
+                gv, 100 + (i as i32) * 10)?);
+        }
+        if self.goals.is_empty() || self.goals.len() > 32 {
+            return Err("ai profile needs 1..32 goals".into());
+        }
+        self.goals.sort_by_key(|g| g.priority);
+        Ok(self)
+    }
+}
+
+/// Per-mob plugin-AI runtime state (patrol cursor). Everything
+/// else reuses the mob's existing wander/cooldown fields.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PluginAiState {
+    pub patrol_index: usize,
+}
+
+fn plugin_nearest_player<'a>(e: &Mob, players: &'a [PlayerView],
+                             range: f64, hostile: bool)
+    -> Option<(&'a PlayerView, f64)>
+{
+    players.iter()
+        .filter(|p| p.spawned && !p.dead
+            && p.dimension == e.dimension
+            && (!hostile || matches!(p.gamemode, 0 | 2)))
+        .map(|p| (p, dist(e.position, p.position)))
+        .filter(|(_, d)| *d <= range)
+        .min_by(|a, b| a.1.partial_cmp(&b.1)
+            .unwrap_or(Ordering::Equal))
+}
+
+fn plugin_nearest_mob<'a>(e: &Mob, snapshots: &'a [MobSnapshot],
+                          range: f64, target: PluginTarget)
+    -> Option<(&'a MobSnapshot, f64)>
+{
+    snapshots.iter()
+        .filter(|s| s.runtime_id != e.runtime_id && !s.dead
+            && s.dimension == e.dimension
+            && match target {
+                PluginTarget::HostileMobs =>
+                    s.category == Some(Category::Hostile),
+                PluginTarget::PassiveMobs => matches!(
+                    s.category,
+                    Some(Category::Passive)
+                    | Some(Category::WaterAmbient)),
+                _ => true,
+            })
+        .map(|s| (s, dist(e.position, s.position)))
+        .filter(|(_, d)| *d <= range)
+        .min_by(|a, b| a.1.partial_cmp(&b.1)
+            .unwrap_or(Ordering::Equal))
+}
+
+/// Nearest valid target for a combat goal as
+/// `(position, distance, player_id_or_mob_id, is_player)`.
+fn plugin_target(e: &Mob, goal: &PluginGoal,
+                 players: &[PlayerView],
+                 snapshots: &[MobSnapshot])
+    -> Option<(DVec3, f64, i64, bool)>
+{
+    let player = match goal.target {
+        PluginTarget::Players | PluginTarget::All =>
+            plugin_nearest_player(e, players, goal.range, true)
+                .map(|(p, d)| (p.position, d, p.runtime_id, true)),
+        _ => None,
+    };
+    let mob = match goal.target {
+        PluginTarget::Players => None,
+        t => plugin_nearest_mob(e, snapshots, goal.range, t)
+            .map(|(s, d)| (s.position, d, s.runtime_id, false)),
+    };
+    match (player, mob) {
+        (Some(p), Some(m)) => Some(if p.1 <= m.1 { p } else { m }),
+        (Some(p), None) => Some(p),
+        (None, m) => m,
+    }
+}
+
+fn plugin_move_toward(e: &Mob, to: DVec3, speed: f64) -> Desired {
+    let dx = to[0] - e.position[0];
+    let dz = to[2] - e.position[2];
+    let len = (dx * dx + dz * dz).sqrt();
+    if len < 0.05 {
+        return Desired::stop();
+    }
+    Desired { dx: dx / len, dz: dz / len, speed, vy: None }
+}
+
+/// One tick of plugin-profile AI. First goal (priority order)
+/// that wants the body wins; `look_at_player` is concurrent.
+/// Movement is steering (the same `Desired` contract the
+/// vanilla brains return), so physics/collision/step-up/water
+/// handling is shared, not reimplemented.
+fn plugin_ai_tick(e: &mut Mob, players: &[PlayerView],
+                  snapshots: &[MobSnapshot], ctx: &TickContext,
+                  events: &mut Vec<EntityEvent>) -> Desired {
+    let Some(profile) = e.plugin_ai.clone() else {
+        return Desired::stop();
+    };
+    let base_speed = e.def().map(|d| d.speed).unwrap_or(2.0)
+        * profile.speed_mult;
+    let table_damage = e.def()
+        .map(|d| d.dmg[match ctx.difficulty {
+            1 => 0, 3 => 2, _ => 1,
+        }]).unwrap_or(0.0);
+    // Concurrent look goal.
+    for goal in &profile.goals {
+        if goal.kind == PluginGoalKind::LookAtPlayer {
+            if let Some((p, _)) = plugin_nearest_player(
+                e, players, goal.range, false)
+            {
+                e.look_target = Some(TargetRef::Player(p.runtime_id));
+            }
+        }
+    }
+    for goal in &profile.goals {
+        let speed = base_speed * goal.speed_mult;
+        match goal.kind {
+            PluginGoalKind::LookAtPlayer => continue,
+            PluginGoalKind::Idle => return Desired::stop(),
+            PluginGoalKind::FleeHurt => {
+                // Panic window: hurt within the last 2 s.
+                if ctx.tick.saturating_sub(e.last_damage_tick) <= 40
+                    && e.last_damage_tick > 0
+                {
+                    if let Some(src) = e.last_hurt_by {
+                        let from = match src {
+                            TargetRef::Player(id) => players.iter()
+                                .find(|p| p.runtime_id == id)
+                                .map(|p| p.position),
+                            TargetRef::Mob(id) => snapshots.iter()
+                                .find(|s| s.runtime_id == id)
+                                .map(|s| s.position),
+                        };
+                        if let Some(from) = from {
+                            let away = [
+                                e.position[0] * 2.0 - from[0],
+                                e.position[1],
+                                e.position[2] * 2.0 - from[2],
+                            ];
+                            return plugin_move_toward(e, away, speed);
+                        }
+                    }
+                }
+            }
+            PluginGoalKind::FleePlayer => {
+                if let Some((p, _)) = plugin_nearest_player(
+                    e, players, goal.range, false)
+                {
+                    let away = [
+                        e.position[0] * 2.0 - p.position[0],
+                        e.position[1],
+                        e.position[2] * 2.0 - p.position[2],
+                    ];
+                    return plugin_move_toward(e, away, speed);
+                }
+            }
+            PluginGoalKind::FollowPlayer => {
+                if let Some((p, d)) = plugin_nearest_player(
+                    e, players, goal.range, false)
+                {
+                    if d > goal.stop_distance {
+                        return plugin_move_toward(
+                            e, p.position, speed);
+                    }
+                    return Desired::stop();
+                }
+            }
+            PluginGoalKind::MeleeAttack
+            | PluginGoalKind::Guard => {
+                let leash = if goal.kind == PluginGoalKind::Guard {
+                    goal.radius
+                } else {
+                    f64::INFINITY
+                };
+                if let Some((pos, d, id, is_player)) =
+                    plugin_target(e, goal, players, snapshots)
+                {
+                    if dist(e.home, pos) <= leash + goal.range {
+                        e.target = Some(if is_player {
+                            TargetRef::Player(id)
+                        } else {
+                            TargetRef::Mob(id)
+                        });
+                        let reach = 1.6 + e.width() * 0.5;
+                        if d <= reach {
+                            if e.attack_cooldown <= 0
+                                && ctx.difficulty > 0
+                            {
+                                e.attack_cooldown =
+                                    goal.cooldown_ticks;
+                                let amount = (if goal.damage > 0.0 {
+                                    goal.damage
+                                } else {
+                                    table_damage
+                                }) * profile.damage_mult;
+                                if amount > 0.0 {
+                                    if is_player {
+                                        events.push(
+                                            EntityEvent::PlayerDamage {
+                                                player_id: id,
+                                                amount,
+                                                cause: "plugin_ai"
+                                                    .into(),
+                                                knockback_from:
+                                                    Some(e.position),
+                                                knockback_strength: 0.4,
+                                            });
+                                    } else {
+                                        events.push(
+                                            EntityEvent::MobDamage {
+                                                target_id: id,
+                                                amount,
+                                                source: Some(
+                                                    TargetRef::Mob(
+                                                        e.runtime_id)),
+                                                cause: "plugin_ai"
+                                                    .into(),
+                                                knockback: Some(
+                                                    (0.4, 0.4)),
+                                            });
+                                    }
+                                }
+                            }
+                            return Desired::stop();
+                        }
+                        return plugin_move_toward(e, pos, speed);
+                    }
+                }
+                if goal.kind == PluginGoalKind::Guard
+                    && dist(e.position, e.home) > 2.0
+                {
+                    return plugin_move_toward(e, e.home, speed);
+                }
+            }
+            PluginGoalKind::RangedAttack => {
+                if let Some((pos, d, id, is_player)) =
+                    plugin_target(e, goal, players, snapshots)
+                {
+                    e.target = Some(if is_player {
+                        TargetRef::Player(id)
+                    } else {
+                        TargetRef::Mob(id)
+                    });
+                    if e.shoot_cooldown <= 0 && ctx.difficulty > 0 {
+                        e.shoot_cooldown = goal.cooldown_ticks;
+                        let from = [
+                            e.position[0],
+                            e.position[1] + e.height() * 0.85,
+                            e.position[2],
+                        ];
+                        let aim = [
+                            pos[0] - from[0],
+                            pos[1] + 0.9 - from[1]
+                                + d * 0.06,
+                            pos[2] - from[2],
+                        ];
+                        let len = (aim[0] * aim[0]
+                            + aim[1] * aim[1]
+                            + aim[2] * aim[2]).sqrt().max(0.001);
+                        let v = 1.6;
+                        events.push(EntityEvent::SpawnProjectile {
+                            kind: format!(
+                                "minecraft:{}", goal.projectile),
+                            position: from,
+                            velocity: [
+                                aim[0] / len * v,
+                                aim[1] / len * v,
+                                aim[2] / len * v,
+                            ],
+                            damage: (if goal.damage > 0.0 {
+                                goal.damage
+                            } else if table_damage > 0.0 {
+                                table_damage
+                            } else {
+                                3.0
+                            }) * profile.damage_mult,
+                            thrower: Some(TargetRef::Mob(
+                                e.runtime_id)),
+                            dimension: e.dimension,
+                            effect: None,
+                        });
+                    }
+                    if d < goal.stop_distance {
+                        let away = [
+                            e.position[0] * 2.0 - pos[0],
+                            e.position[1],
+                            e.position[2] * 2.0 - pos[2],
+                        ];
+                        return plugin_move_toward(e, away, speed);
+                    }
+                    return Desired::stop();
+                }
+            }
+            PluginGoalKind::Patrol => {
+                if goal.points.is_empty() {
+                    continue;
+                }
+                let idx = e.plugin_ai_state.patrol_index
+                    % goal.points.len();
+                let point = goal.points[idx];
+                if dist(e.position, point) < 1.5 {
+                    e.plugin_ai_state.patrol_index =
+                        (idx + 1) % goal.points.len();
+                    continue;
+                }
+                return plugin_move_toward(e, point, speed);
+            }
+            PluginGoalKind::Wander => {
+                if ctx.tick < e.idle_until {
+                    return Desired::stop();
+                }
+                let need_new = match e.wander_target {
+                    None => true,
+                    Some(t) => dist(e.position, t) < 1.0,
+                };
+                if need_new {
+                    // Deterministic per-mob rng stream, same
+                    // source the vanilla stroll uses.
+                    let angle = e.rng.f64() * std::f64::consts::TAU;
+                    let r = goal.radius * (0.3 + 0.7 * e.rng.f64());
+                    e.wander_target = Some([
+                        e.home[0] + angle.cos() * r,
+                        e.position[1],
+                        e.home[2] + angle.sin() * r,
+                    ]);
+                    if e.rng.chance(0.3) {
+                        e.idle_until = ctx.tick
+                            + 20 + (e.rng.f64() * 60.0) as u64;
+                        return Desired::stop();
+                    }
+                }
+                if let Some(t) = e.wander_target {
+                    return plugin_move_toward(e, t, speed);
+                }
+            }
+        }
+    }
+    Desired::stop()
+}
+
 
 /// A mob / summoned entity (Python `SummonedEntity`). Types in
 /// [`MOB_DEFS`] get full AI; others get simple gravity (dragon circles).
@@ -2846,6 +3645,10 @@ pub struct Mob {
     /// (the local selector/look-target do not run under
     /// bedrock). Not persisted.
     pub bedrock_look: Option<DVec3>,
+    /// Plugin AI profile when `ai_owner == Plugin`
+    /// (shared `Arc`, registered once by a plugin).
+    pub plugin_ai: Option<Arc<PluginAiProfile>>,
+    pub plugin_ai_state: PluginAiState,
     pub rng: Rng,
     /// Transient A* budget token, assigned each tick before the
     /// parallel phase.
@@ -3072,6 +3875,8 @@ impl Mob {
             ai_owner: AiOwner::Java,
             bedrock_decision: None,
             bedrock_look: None,
+            plugin_ai: None,
+            plugin_ai_state: PluginAiState::default(),
             pushed_by: None,
             rng, path_token: false,
         }
@@ -3079,6 +3884,38 @@ impl Mob {
 
     pub fn def(&self) -> Option<&'static MobDef> {
         mob_def(&self.short)
+    }
+    /// Attach a plugin AI profile (or `None` profile with
+    /// `AiOwner::None` for no AI, `AiOwner::Java` to hand the
+    /// mob back to its own vanilla AI). Clears stale vanilla
+    /// navigation/target state so the new owner decides fresh.
+    pub fn set_plugin_ai(&mut self, owner: AiOwner,
+                         profile: Option<Arc<PluginAiProfile>>) {
+        self.ai_owner = owner;
+        self.plugin_ai = profile;
+        self.plugin_ai_state = PluginAiState::default();
+        self.target = None;
+        self.wander_target = None;
+        self.path = None;
+        self.path_goal = None;
+        self.bedrock_decision = None;
+        // Home is the guard/wander anchor: where the plugin
+        // placed the mob when it claimed it.
+        self.home = self.position;
+    }
+    /// `entity.get` AI description: mode + profile name/goals.
+    pub fn ai_json(&self) -> serde_json::Value {
+        match self.ai_owner {
+            AiOwner::Java => serde_json::json!({"mode": "own"}),
+            AiOwner::Bedrock =>
+                serde_json::json!({"mode": "own"}),
+            AiOwner::None => serde_json::json!({"mode": "none"}),
+            AiOwner::Plugin => serde_json::json!({
+                "mode": "plugin",
+                "profile": self.plugin_ai.as_ref()
+                    .map(|p| p.to_json()),
+            }),
+        }
     }
     pub fn is_mob(&self) -> bool {
         self.def().is_some()
@@ -4101,6 +4938,8 @@ pub struct Projectile {
     pub in_ground: bool,
     pub on_ground: bool,
     pub catch_tick: Option<u64>,
+    /// Lure level of the rod that cast this hook (0..=3).
+    pub fishing_lure: i32,
     pub dimension: i32,
     /// (effect name, amplifier, ticks) for splash potions.
     pub effect: Option<(String, i32, i64)>,
@@ -4133,7 +4972,7 @@ impl Projectile {
             runtime_id, kind,
             position, velocity,
             age: 0, thrower, damage, in_ground: false, on_ground: false,
-            catch_tick: None, dimension, effect: None,
+            catch_tick: None, fishing_lure: 0, dimension, effect: None,
             homing_target: None, firework: None, trident, dead: false,
             rng: Rng::new((runtime_id as u64).wrapping_mul(0xA24B_AED4_963E_E407)),
         }
@@ -4486,6 +5325,223 @@ fn move_with_collision_step(world: &dyn BlockAccess, dim: i32, pos: DVec3,
 pub fn dist(a: DVec3, b: DVec3) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2))
         .sqrt()
+}
+
+/// `dist(a, b) <= radius` without the sqrt on the hot
+/// near/far scans (mob-vs-players, item-vs-batch,
+/// passive-near-player). The squared comparison decides
+/// everywhere except a 1e-9 relative band around the
+/// boundary, where the exact `dist` comparison runs, so
+/// the answer is identical to `dist(a, b) <= radius`
+/// including at the boundary, for NaN positions/radius
+/// and for a negative radius.
+pub fn dist_within(a: DVec3, b: DVec3, radius: f64) -> bool {
+    if !(radius >= 0.0) {
+        return dist(a, b) <= radius;
+    }
+    let d2 = (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
+        + (a[2] - b[2]).powi(2);
+    let r2 = radius * radius;
+    if d2 <= r2 * (1.0 - 1e-9) {
+        return true;
+    }
+    if d2 > r2 * (1.0 + 1e-9) {
+        return false;
+    }
+    dist(a, b) <= radius
+}
+
+/// FxHash-style hasher (same shape as `mob_ai`'s) for the
+/// spatial indexes below: keys are internal integer cells,
+/// never wire data, and iteration order is unobservable
+/// (queries only test membership / take a minimum).
+#[derive(Default)]
+struct CellHasher(u64);
+impl CellHasher {
+    #[inline]
+    fn mix(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v)
+            .wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+impl std::hash::Hasher for CellHasher {
+    #[inline]
+    fn finish(&self) -> u64 { self.0 }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes { self.mix(u64::from(b)); }
+    }
+    #[inline]
+    fn write_i32(&mut self, n: i32) { self.mix(n as u64); }
+    #[inline]
+    fn write_u32(&mut self, n: u32) { self.mix(u64::from(n)); }
+    #[inline]
+    fn write_u64(&mut self, n: u64) { self.mix(n); }
+    #[inline]
+    fn write_usize(&mut self, n: usize) { self.mix(n as u64); }
+}
+#[derive(Clone, Copy, Default)]
+struct CellBuildHasher;
+impl std::hash::BuildHasher for CellBuildHasher {
+    type Hasher = CellHasher;
+    #[inline]
+    fn build_hasher(&self) -> CellHasher { CellHasher(0) }
+}
+type CellMap<K, V> = HashMap<K, V, CellBuildHasher>;
+
+/// Positions by dimension with exact near / nearest
+/// queries, for the per-tick mob-vs-player scans. At the
+/// target scale (thousands of players and mobs on one
+/// server) a linear player scan per mob is millions of
+/// distance checks per tick; with `use_grid` the entries
+/// are bucketed into `cell`-sized cubes and a query only
+/// touches the cells its radius overlaps. Below the
+/// caller's threshold the flat list is scanned directly
+/// (no hash build for a handful of players). Every query
+/// answer is identical to the linear scan, including
+/// NaN positions (never within, ignored by nearest) and
+/// the exact boundary (`dist_within`).
+pub struct NearIndex {
+    entries: Vec<(i32, DVec3)>,
+    dim_counts: Vec<(i32, usize)>,
+    cell: f64,
+    grid: Option<CellMap<(i32, i32, i32, i32), Vec<u32>>>,
+}
+
+impl NearIndex {
+    pub fn build(entries: Vec<(i32, DVec3)>, cell: f64,
+                 use_grid: bool) -> Self {
+        let mut dim_counts: Vec<(i32, usize)> = Vec::new();
+        for (dim, _) in &entries {
+            match dim_counts.iter_mut().find(|(d, _)| d == dim) {
+                Some((_, n)) => *n += 1,
+                None => dim_counts.push((*dim, 1)),
+            }
+        }
+        let grid = if use_grid && cell > 0.0 && cell.is_finite() {
+            let mut map: CellMap<(i32, i32, i32, i32), Vec<u32>> =
+                CellMap::default();
+            for (i, (dim, pos)) in entries.iter().enumerate() {
+                if pos.iter().all(|v| v.is_finite()) {
+                    map.entry((*dim,
+                               (pos[0] / cell).floor() as i32,
+                               (pos[1] / cell).floor() as i32,
+                               (pos[2] / cell).floor() as i32))
+                        .or_default().push(i as u32);
+                }
+            }
+            Some(map)
+        } else {
+            None
+        };
+        NearIndex { entries, dim_counts, cell, grid }
+    }
+
+    pub fn any_in_dim(&self, dim: i32) -> bool {
+        self.dim_counts.iter().any(|(d, _)| *d == dim)
+    }
+
+    /// Any entry in `dim` with `dist(pos, entry) <= radius`.
+    pub fn any_within(&self, dim: i32, pos: DVec3,
+                      radius: f64) -> bool {
+        if let Some(grid) = &self.grid {
+            if pos.iter().all(|v| v.is_finite())
+                && radius >= 0.0 && radius.is_finite()
+            {
+                let lo = [((pos[0] - radius) / self.cell).floor()
+                              as i64,
+                          ((pos[1] - radius) / self.cell).floor()
+                              as i64,
+                          ((pos[2] - radius) / self.cell).floor()
+                              as i64];
+                let hi = [((pos[0] + radius) / self.cell).floor()
+                              as i64,
+                          ((pos[1] + radius) / self.cell).floor()
+                              as i64,
+                          ((pos[2] + radius) / self.cell).floor()
+                              as i64];
+                // A radius spanning many cells is cheaper as
+                // a flat scan than as hundreds of hash probes.
+                let span = (hi[0] - lo[0] + 1)
+                    .saturating_mul(hi[1] - lo[1] + 1)
+                    .saturating_mul(hi[2] - lo[2] + 1);
+                if span <= 216
+                    && lo.iter().chain(hi.iter()).all(|v|
+                        *v > i64::from(i32::MIN)
+                            && *v < i64::from(i32::MAX))
+                {
+                    for cx in lo[0]..=hi[0] {
+                        for cy in lo[1]..=hi[1] {
+                            for cz in lo[2]..=hi[2] {
+                                let key = (dim, cx as i32,
+                                           cy as i32, cz as i32);
+                                if let Some(idxs) = grid.get(&key) {
+                                    for &i in idxs {
+                                        if dist_within(
+                                            pos,
+                                            self.entries[i as usize].1,
+                                            radius)
+                                        {
+                                            return true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return false;
+                }
+            }
+        }
+        self.entries.iter().any(|(d, p)|
+            *d == dim && dist_within(pos, *p, radius))
+    }
+
+    /// Exact squared distance to the nearest entry in
+    /// `dim`, `INFINITY` when the dimension has none.
+    /// With a grid, the 27 neighbouring cells hold every
+    /// entry within one cell length; if the best of those
+    /// is within a cell, nothing outside can beat it
+    /// (outside entries are more than a cell away on some
+    /// axis). Otherwise the flat list decides exactly.
+    pub fn nearest_dist2(&self, dim: i32, pos: DVec3) -> f64 {
+        if let Some(grid) = &self.grid {
+            if pos.iter().all(|v| v.is_finite()) {
+                let c = [(pos[0] / self.cell).floor() as i32,
+                         (pos[1] / self.cell).floor() as i32,
+                         (pos[2] / self.cell).floor() as i32];
+                let mut best = f64::INFINITY;
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        for dz in -1..=1 {
+                            let key = (dim,
+                                       c[0].saturating_add(dx),
+                                       c[1].saturating_add(dy),
+                                       c[2].saturating_add(dz));
+                            if let Some(idxs) = grid.get(&key) {
+                                for &i in idxs {
+                                    let p = self.entries[i as usize].1;
+                                    let d2 = (pos[0] - p[0]).powi(2)
+                                        + (pos[1] - p[1]).powi(2)
+                                        + (pos[2] - p[2]).powi(2);
+                                    best = best.min(d2);
+                                }
+                            }
+                        }
+                    }
+                }
+                if best <= self.cell * self.cell {
+                    return best;
+                }
+            }
+        }
+        self.entries.iter()
+            .filter(|(d, _)| *d == dim)
+            .map(|(_, p)| (pos[0] - p[0]).powi(2)
+                 + (pos[1] - p[1]).powi(2)
+                 + (pos[2] - p[2]).powi(2))
+            .fold(f64::INFINITY, f64::min)
+    }
 }
 fn dist_xz(a: DVec3, b: DVec3) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
@@ -5143,6 +6199,34 @@ fn sky_exposed(e: &Mob, world: &dyn BlockAccess) -> bool {
     e.position[1] >= surface as f64 - 1.0
 }
 
+/// Player-built shade above the head. Chunk heights are
+/// generation-only (set_block does not maintain them), so
+/// `sky_exposed` alone thinks a zombie under a placed roof
+/// still sees sky. Kept out of `sky_exposed` itself: that
+/// runs per passive mob per tick (light input), while this
+/// column scan only runs for burning species in daylight.
+/// Glass/ice let sky light through (vanilla undead still
+/// burn under them); leaves and other solid blocks shade.
+fn daylight_shade_above(e: &Mob, world: &dyn BlockAccess) -> bool {
+    let (bx, bz) = (e.position[0].floor() as i32,
+                    e.position[2].floor() as i32);
+    let head = e.position[1].floor() as i32 + 2;
+    for y in head..=head + 48 {
+        let name = world.block_name(bx, y, bz, e.dimension);
+        if name.contains("glass") || name.ends_with(":ice")
+            || name.contains("packed_ice")
+            || name.contains("blue_ice")
+            || name.contains("frosted_ice")
+        {
+            continue;
+        }
+        if is_solid_block_name(&name) {
+            return true;
+        }
+    }
+    false
+}
+
 fn sound_event(e: &Mob, suffix: &str, volume: f64,
                pitch: Option<f64>) -> Option<EntityEvent> {
     mob_sound_base(&e.short).map(|base| EntityEvent::Sound {
@@ -5267,6 +6351,15 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     if e.dead || amount <= 0.0 {
         return (0.0, events);
     }
+    // Vanilla end crystal: 1 HP and no armor/invulnerability
+    // window -- any landed hit (melee, arrow, explosion chain)
+    // detonates it. Without this the 20 HP default + i-frames
+    // meant crystals effectively never exploded.
+    if matches!(e.short.as_str(), "ender_crystal" | "end_crystal") {
+        amount = amount.max(e.health);
+        e.invuln_until = 0;
+        e.last_damage = 0.0;
+    }
     // Primed TNT is not damageable (vanilla: punching / shooting /
     // blasting it only pushes it — see explode()); /kill still works.
     if e.short == "tnt" && !cause.starts_with("command") {
@@ -5360,7 +6453,7 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     }
     // 072: fire resistance blocks fire/lava/campfire/magma damage
     // (vanilla); poison does not affect undead.
-    if matches!(cause, "fire" | "lava" | "campfire" | "magma")
+    if matches!(cause, "fire" | "in_fire" | "lava" | "campfire" | "magma")
         && e.brain.has("effect_fire_resistance", ctx.tick)
     {
         return (0.0, events);
@@ -5405,7 +6498,9 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
                 armor_points: (mob_armor_points(e)
                     + shulker_armor as i32).clamp(0, 20),
                 resistance_level,
-                bypass_armor: matches!(cause, "fall" | "suffocation"
+                bypass_armor: matches!(cause, "fire" | "lava"
+                    | "in_fire" | "campfire" | "soul_campfire"
+                    | "magma" | "fall" | "suffocation"
                     | "drowning" | "void" | "magic" | "starve"
                     | "freeze" | "cactus" | "sweet_berry_bush"
                     | "wither")
@@ -5543,14 +6638,28 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
         } else {
             e.knockback_resistance
         };
-        e.velocity[0] += kx * (1.0 - resist);
-        // Vertical launch scales with velorstal strength
-        // (sprint / Knockback enchant / hoglin / golem hits
-        // pop the mob higher than a plain 0.4 tap).
+        // Vanilla knockback (gameplay::apply_knockback):
+        // existing motion halved, impulse added, vertical
+        // capped at the strength. The old += onto full
+        // velocity with an invented vy formula stacked
+        // knockback on sprinting/falling mobs far past
+        // vanilla and popped falling mobs upward.
+        // Explosion keeps the blast shape: impulse added
+        // without halving (direction already in kx/kz).
         let mag = (kx * kx + kz * kz).sqrt();
-        let vy = (0.35 + (mag - 0.4).max(0.0) * 0.3).min(0.65);
-        e.velocity[1] = e.velocity[1].max(vy * (1.0 - resist));
-        e.velocity[2] += kz * (1.0 - resist);
+        if cause == "explosion" {
+            e.velocity[0] += kx * (1.0 - resist);
+            e.velocity[1] += mag * 0.5 * (1.0 - resist);
+            e.velocity[2] += kz * (1.0 - resist);
+        } else if mag > 0.0 {
+            let from = [
+                e.position[0] - kx / mag,
+                e.position[1],
+                e.position[2] - kz / mag,
+            ];
+            e.velocity = crate::inventory::gameplay::apply_knockback(
+                e.velocity, from, e.position, mag, resist);
+        }
         // KNOCKBACK_MOTION_FLIP_HOOK step 2: exactly one
         // MobMotion with the full post-resistance absolute
         // velocity (after MobHurt above, so seers get hurt
@@ -5935,9 +7044,10 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
             }
         }
     }
-    if e.short == "ender_crystal" {
+    if matches!(e.short.as_str(), "ender_crystal" | "end_crystal") {
         events.push(EntityEvent::Explode {
-            position: pos, power: 6.0, dimension: dim, griefing: false,
+            position: pos, power: 6.0, dimension: dim,
+            griefing: ctx.mob_griefing,
             source,
         });
     }
@@ -5967,7 +7077,8 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
     e.dead = true;
     // Corpse state: RemoveMob is deferred DEATH_TICKS ticks
     // (see tick_corpse). Instant only for crystal/despawn.
-    let instant = e.short == "ender_crystal" || cause == "despawn"
+    let instant = matches!(e.short.as_str(),
+        "ender_crystal" | "end_crystal") || cause == "despawn"
         || e.def().is_none();
     e.death_ticks = if instant { DEATH_TICKS } else { 0 };
     events.push(EntityEvent::MobDied {
@@ -11939,15 +13050,9 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 id: e.runtime_id });
         }
     }
-    // daylight burning (zombie/skeleton/stray/drowned); a worn
-    // helmet prevents it (vanilla, at helmet durability cost).
-    if d.burns && ctx.is_day() && sky_exposed(e, world)
-        && !in_water(e, world) && ctx.weather == Weather::Clear
-        && e.armor[0].is_none()
-        && e.rng.chance(0.5)
-    {
-        e.fire_ticks = e.fire_ticks.max(160);
-    }
+    // Daylight ignition lives in tick_one_mob (shared by both
+    // AI engines); it used to sit here, so bedrock-owned mobs
+    // (the default) never caught fire.
     // enderman wet / blaze water damage
     if (e.short == "enderman" || e.short == "blaze") && in_water(e, world) {
         if now % 10 == 0 {
@@ -15169,7 +16274,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     // Bedrock goals now and must not run in parallel; only
     // physics integration (gravity/drag/collision/step,
     // separation, fall) stays.
-    let local_ai = e.ai_owner != AiOwner::Bedrock;
+    let local_ai = e.ai_owner == AiOwner::Java;
     let flies = d.map(|d| d.flies).unwrap_or(false) || e.no_gravity;
     let swimmer = d.map(|d| d.behavior) == Some(Behavior::Swim);
     let mut want_vx = desired.dx * desired.speed / 20.0;
@@ -16706,7 +17811,7 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // run either: Bedrock decides and the generic apply +
     // physics path below flies it (no_gravity steering).
     if e.short == "ender_dragon"
-        && e.ai_owner != AiOwner::Bedrock
+        && e.ai_owner == AiOwner::Java
     {
         return tick_dragon_machine(e, players, snapshots, ctx);
     }
@@ -16716,10 +17821,54 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         // generic gravity branch below would drop it, and
         // the local DragonBrain must not run).
         e.age += 1;
-        let desired = bedrock_apply(e, players, snapshots, ctx,
-                                  &mut events);
+        let desired = match e.ai_owner {
+            AiOwner::Plugin => plugin_ai_tick(
+                e, players, snapshots, ctx, &mut events),
+            AiOwner::None => Desired::stop(),
+            _ => bedrock_apply(e, players, snapshots, ctx,
+                               &mut events),
+        };
         if e.dead {
             return events;
+        }
+        // Crystal healing + contact damage are fight rules,
+        // not AI decisions: they must run under bedrock too
+        // (previously only the java dragon machine did them,
+        // so a bedrock dragon never healed and never hurt
+        // on contact).
+        let crystals_connected = snapshots.iter()
+            .filter(|snap| !snap.dead
+                && snap.dimension == e.dimension
+                && matches!(snap.short.as_str(),
+                    "end_crystal" | "ender_crystal")
+                && dist(snap.position, e.position) <= 32.0)
+            .count() as i32;
+        let extras = crate::mob_hostile::dragon_extras(
+            e.age, crystals_connected, false,
+            ctx.difficulty, true);
+        if extras.crystal_heal_due && e.health < e.max_health {
+            velors_world::attribute_health::bedrock_living_heal(
+                &mut e.health, &mut e.absorption,
+                e.max_health, e.dead, extras.crystal_heal_amount);
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        if ctx.difficulty > 0 && e.age % 10 == 0 {
+            for pl in players {
+                if pl.spawned && !pl.dead
+                    && pl.dimension == e.dimension
+                    && (pl.gamemode == 0 || pl.gamemode == 2)
+                    && dist(pl.position, e.position) < 4.0
+                {
+                    events.push(EntityEvent::PlayerDamage {
+                        player_id: pl.runtime_id,
+                        amount: extras.contact_damage,
+                        cause: "ender_dragon".into(),
+                        knockback_from: Some(e.position),
+                        knockback_strength: 0.8,
+                    });
+                }
+            }
         }
         let want = [desired.dx * desired.speed / 20.0,
                     desired.vy.unwrap_or(0.0),
@@ -16837,7 +17986,9 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // despawn rules (natural mobs only; passive/villager persist;
     // name-tagged / tamed / leashed / saddled mobs never
     // despawn, vanilla)
-    if e.natural && !e.persistent && e.custom_name.is_none()
+    if e.natural && !e.persistent
+        && matches!(e.ai_owner, AiOwner::Java | AiOwner::Bedrock)
+        && e.custom_name.is_none()
         && e.owner.is_none() && e.leashed_by.is_none()
         && !e.saddled && !e.tags.contains("velors:leashed")
         && !e.tags.contains("velors:patrol")
@@ -16920,21 +18071,61 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
             return events;
         }
     }
+    // Daylight burning (zombie/skeleton/stray/drowned and
+    // kin): shared environmental rule, independent of which
+    // AI engine owns the mob. A worn helmet, shade, water or
+    // rain/thunder prevent ignition (vanilla). Ignite only
+    // when not already burning: re-setting fire_ticks=160
+    // with p=0.5 every tick kept the countdown pinned near
+    // 160, so the `fire_ticks % 20 == 0` damage tick below
+    // effectively never landed and undead burned forever at
+    // full health. Once lit, the countdown deals 1/second;
+    // when it runs out in daylight this re-ignites.
+    if d.burns && ctx.is_day() && ctx.weather == Weather::Clear
+        && e.armor[0].is_none() && !in_water(e, world)
+        && sky_exposed(e, world)
+        && !daylight_shade_above(e, world)
+        && e.fire_ticks <= 0
+        && e.rng.chance(0.5)
+    {
+        e.fire_ticks = 160;
+        events.push(EntityEvent::MobMetadataDirty {
+            id: e.runtime_id });
+    }
     // Fire / lava (vanilla table: env_damage_spec). In lava
-    // the 4-per-0.5s lava tick supersedes the 1-per-second
-    // on-fire tick — they used to stack, and the global
-    // `now % 20` phase made every burning mob take damage on
-    // the same tick. Phase is per-mob now.
+    // (and in a fire block) the faster contact tick
+    // supersedes the 1-per-second on-fire tick — they used
+    // to stack, and the global `now % 20` phase made every
+    // burning mob take damage on the same tick. Phase is
+    // per-mob now.
     let lava_now = in_lava(e, world) && !d.fire_immune;
+    // Standing in a fire / soul-fire block: mobs used to
+    // take no contact damage and never ignite here at all
+    // (only the player path checked the fire block).
+    let fire_block_now = !d.fire_immune && {
+        let (bx, by, bz) = (e.position[0].floor() as i32,
+                            e.position[1].floor() as i32,
+                            e.position[2].floor() as i32);
+        [by, by + 1].iter().any(|&y| matches!(
+            &*world.block_name(bx, y, bz, e.dimension),
+            "minecraft:fire" | "minecraft:soul_fire"))
+    };
     if e.fire_ticks > 0 {
         if in_water(e, world) {
             e.fire_ticks = 0;
             events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
         } else {
             e.fire_ticks -= 1;
+            if e.fire_ticks == 0 {
+                // Tell clients the flames went out; without
+                // this the on-fire metadata flag stayed set
+                // forever after a burn expired.
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
             let (amount, interval, _) =
                 env_damage_spec("fire").unwrap();
-            if !lava_now && !d.fire_immune
+            if !lava_now && !fire_block_now && !d.fire_immune
                 && e.fire_ticks % interval as i64 == 0
             {
                 let (_, ev) = damage_mob(e, amount, None, "fire",
@@ -16947,13 +18138,46 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         }
     }
     if lava_now {
-        e.fire_ticks = e.fire_ticks.max(300);
+        if e.fire_ticks < 300 {
+            // Ignition must reach clients: lava-lit mobs
+            // burned invisibly (no on-fire metadata).
+            if e.fire_ticks <= 0 {
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+            e.fire_ticks = 300;
+        }
         let (amount, interval, _) = env_damage_spec("lava").unwrap();
         if (now + e.runtime_id.rem_euclid(interval as i64) as u64)
             % interval == 0
         {
             let (_, ev) = damage_mob(e, amount, None, "lava", None,
                                      ctx, Some(world));
+            events.extend(ev);
+            if e.dead {
+                return events;
+            }
+        }
+    }
+    if fire_block_now && !lava_now {
+        // In-fire contact: 1 per 0.5s, ignites for 8s so the
+        // mob keeps burning (1/second) after leaving the
+        // block. Damage phase is per-mob like lava, never
+        // the fire_ticks countdown (refreshed every tick
+        // here, which would pin it the same way daylight
+        // re-ignition did).
+        let (amount, interval, ignite) =
+            env_damage_spec("in_fire").unwrap();
+        if e.fire_ticks < ignite {
+            e.fire_ticks = ignite;
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        if (now + e.runtime_id.rem_euclid(interval as i64) as u64)
+            % interval == 0
+        {
+            let (_, ev) = damage_mob(e, amount, None, "in_fire",
+                                     None, ctx, Some(world));
             events.extend(ev);
             if e.dead {
                 return events;
@@ -16982,11 +18206,17 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // Engine ownership: bedrock = Bedrock decided (apply
     // only, local goals/pathing/combat never run); java =
     // the Velors-copy mob_ai, untouched.
-    let desired = if e.ai_owner == AiOwner::Bedrock {
-        bedrock_apply(e, players, snapshots, ctx, &mut events)
-    } else {
-        mob_ai(e, world, players, snapshots, grid,
-               item_snaps, ctx, &mut events)
+    let desired = match e.ai_owner {
+        AiOwner::Bedrock =>
+            bedrock_apply(e, players, snapshots, ctx, &mut events),
+        // Plugin profile decides; vanilla goals never run in
+        // parallel. `None` = no decision at all, body physics
+        // below still applies gravity/knockback.
+        AiOwner::Plugin =>
+            plugin_ai_tick(e, players, snapshots, ctx, &mut events),
+        AiOwner::None => Desired::stop(),
+        AiOwner::Java => mob_ai(e, world, players, snapshots,
+                                grid, item_snaps, ctx, &mut events),
     };
     if e.dead {
         return events;
@@ -17355,7 +18585,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
                         && source.is_some()
                     {
                         for m in entities.iter_mut() {
-                            if m.ai_owner != AiOwner::Bedrock
+                            if m.ai_owner == AiOwner::Java
                                 && m.short == short && !m.dead
                                 && m.runtime_id != *target_id
                                 && m.dimension == vdim
@@ -17428,7 +18658,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
             }
             EntityEvent::PiglinAggro { position, dimension, source } => {
                 for m in entities.iter_mut() {
-                    if m.ai_owner != AiOwner::Bedrock
+                    if m.ai_owner == AiOwner::Java
                         && matches!(m.short.as_str(),
                                 "piglin" | "zombified_piglin")
                         && m.dimension == *dimension
@@ -17442,7 +18672,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
             EntityEvent::EndermanDodge { id } => {
                 if let Some(m) = entities.iter_mut()
                     .find(|m| m.runtime_id == *id
-                        && m.ai_owner != AiOwner::Bedrock)
+                        && m.ai_owner == AiOwner::Java)
                 {
                     enderman_teleport(m, world, ctx, &mut extra);
                 }
@@ -17510,7 +18740,7 @@ pub fn set_owner_target(entities: &mut [Mob], owner: i64,
     for m in entities.iter_mut() {
         // Bedrock-owned pets get their target from Bedrock
         // owner-hurt goals, not this local memory stamp.
-        if m.ai_owner != AiOwner::Bedrock
+        if m.ai_owner == AiOwner::Java
             && m.owner == Some(owner) && !m.dead && !m.sitting
             && matches!(m.short.as_str(), "wolf" | "cat")
             && target != TargetRef::Mob(m.runtime_id)
@@ -17733,9 +18963,14 @@ pub fn item_pickup_candidate<'a>(e: &ItemEntity,
     players.iter().find(|p| {
         p.spawned && !p.dead && p.dimension == e.dimension
             && p.gamemode != 3
-            && (e.position[0] - p.position[0]).abs() <= 1.0
-            && (e.position[2] - p.position[2]).abs() <= 1.0
-            && p.position[1] - 0.5 <= e.position[1]
+            && (e.position[0] - p.position[0]).abs() <= 1.5
+            && (e.position[2] - p.position[2]).abs() <= 1.5
+            // Item resting one block below the player's feet
+            // (mined the block underfoot / drop fell into the
+            // hole) must still be picked up: its resting y is
+            // feet - 1.0, which the old feet - 0.5 floor
+            // excluded, so survival drops were never given.
+            && p.position[1] - 1.25 <= e.position[1]
             && e.position[1] <= p.position[1] + PLAYER_HEIGHT + 0.5
     })
 }
@@ -17993,7 +19228,8 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
         vy *= 0.5;
         vy += 0.02; // bob on the surface
         if e.catch_tick.is_none() {
-            e.catch_tick = Some(ctx.tick + e.rng.randint(100, 600) as u64);
+            let roll = e.rng.randint(100, 600) as i64;
+            e.catch_tick = Some(ctx.tick + crate::inventory::gameplay::fishing_bite_delay_ticks(roll, e.fishing_lure));
         }
         drag = 0.92;
     }
@@ -18022,10 +19258,22 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
         [vx, vy, vz] = rocket.next_motion([vx, vy, vz]);
     } else if let Some(t) = &e.trident {
         stored_velocity = Some(t.flight_velocity([vx, vy, vz]));
-    } else {
+    } else if e.kind == "minecraft:fishing_hook" && in_water {
+        // Bobbing hook keeps its pre-adjusted velocity.
         vy = (vy - gravity) * drag;
         vx *= drag;
         vz *= drag;
+    } else {
+        // Vanilla projectile order (arrow/snowball/potion):
+        // move with the current velocity first, then apply
+        // drag and gravity to the velocity stored for the
+        // next tick. Pre-applying them made every shot
+        // start slower and drop from the first tick.
+        stored_velocity = Some([
+            vx * drag,
+            vy * drag - gravity,
+            vz * drag,
+        ]);
     }
     let next = [pos[0] + vx, pos[1] + vy, pos[2] + vz];
     e.velocity = stored_velocity.unwrap_or([vx, vy, vz]);
@@ -19371,45 +20619,146 @@ fn spawn_is_cave(world: &dyn BlockAccess, x: i32, y: i32, z: i32,
     y < world.surface_height(x, z, dimension) - 2
 }
 
-/// Count, inside the 9x9-chunk square around chunk
-/// (`chunk_x`, `chunk_z`), the existing mobs that share
-/// `pop` + surface/cave class, and those of the same
-/// species. Classification of existing mobs uses their
-/// current column (vanilla remembers spawn origin; the
-/// approximation only matters for mobs that moved between
-/// surface and cave).
-#[allow(clippy::too_many_arguments)]
-fn density_counts<'a>(mobs: impl Iterator<Item = &'a Mob>,
-                      world: &dyn BlockAccess, dimension: i32,
-                      chunk_x: i32, chunk_z: i32,
-                      pop: PopCategory, cave: bool, short: &str)
-    -> (usize, usize)
-{
-    let (mut pop_count, mut species_count) = (0usize, 0usize);
-    for e in mobs {
-        if e.dead || e.dimension != dimension {
-            continue;
-        }
-        let ecx = (e.position[0].floor() as i32).div_euclid(16);
-        let ecz = (e.position[2].floor() as i32).div_euclid(16);
-        if (ecx - chunk_x).abs() > 4 || (ecz - chunk_z).abs() > 4 {
-            continue;
-        }
-        if pop_category(&e.short) != Some(pop) {
-            continue;
-        }
-        let ex = e.position[0].floor() as i32;
-        let ey = e.position[1].floor() as i32;
-        let ez = e.position[2].floor() as i32;
-        if spawn_is_cave(world, ex, ey, ez, dimension) != cave {
-            continue;
-        }
-        pop_count += 1;
-        if e.short == short {
-            species_count += 1;
+/// One mob pre-classified for `DensityIndex::counts`: the spawn
+/// pass builds these once for the existing population and
+/// appends one per newly spawned mob, instead of every
+/// spawn attempt re-walking the whole mob list and
+/// re-running `pop_category` (a `mob_def` binary search
+/// for most species) per mob per attempt. `species` is
+/// the canonical name only for species that have a
+/// density cap (`species_density_cap`); other species
+/// store `""`, which is exact because the species count
+/// is only read when a cap exists for the candidate.
+#[derive(Clone, Copy)]
+struct DensityEntry {
+    dimension: i32,
+    chunk_x: i32,
+    chunk_z: i32,
+    block: [i32; 3],
+    pop: Option<PopCategory>,
+    species: &'static str,
+}
+
+fn density_entry(e: &Mob) -> Option<DensityEntry> {
+    if e.dead {
+        return None;
+    }
+    let block = [e.position[0].floor() as i32,
+                 e.position[1].floor() as i32,
+                 e.position[2].floor() as i32];
+    Some(DensityEntry {
+        dimension: e.dimension,
+        chunk_x: block[0].div_euclid(16),
+        chunk_z: block[2].div_euclid(16),
+        block,
+        pop: pop_category(&e.short),
+        species: match e.short.as_str() {
+            "cod" => "cod",
+            "salmon" => "salmon",
+            "tropical_fish" => "tropical_fish",
+            "pufferfish" => "pufferfish",
+            "squid" => "squid",
+            "dolphin" => "dolphin",
+            "drowned" => "drowned",
+            "creeper" => "creeper",
+            "phantom" => "phantom",
+            "ghast" => "ghast",
+            _ => "",
+        },
+    })
+}
+
+/// The round's density entries, optionally bucketed by
+/// 4x4-chunk cells so an attempt only visits entries
+/// near its 9x9-chunk square instead of the whole
+/// population (thousands of players making attempts
+/// against thousands of mobs is otherwise millions of
+/// entry checks per spawn round). Bucketing is chosen
+/// by the caller only when attempts are numerous enough
+/// to amortise the hash build; counts are identical
+/// either way. Newly spawned mobs append (and bucket)
+/// as they land.
+struct DensityIndex {
+    entries: Vec<DensityEntry>,
+    buckets: Option<CellMap<(i32, i32, i32), Vec<u32>>>,
+}
+
+impl DensityIndex {
+    fn new(use_buckets: bool) -> Self {
+        DensityIndex {
+            entries: Vec::new(),
+            buckets: use_buckets.then(CellMap::default),
         }
     }
-    (pop_count, species_count)
+
+    fn push(&mut self, entry: DensityEntry) {
+        if let Some(buckets) = &mut self.buckets {
+            buckets.entry((entry.dimension,
+                           entry.chunk_x.div_euclid(4),
+                           entry.chunk_z.div_euclid(4)))
+                .or_default().push(self.entries.len() as u32);
+        }
+        self.entries.push(entry);
+    }
+
+    /// Count, inside the 9x9-chunk square around chunk
+    /// (`chunk_x`, `chunk_z`), the existing mobs that
+    /// share `pop` + surface/cave class, and those of the
+    /// same species. Classification of existing mobs uses
+    /// their current column (vanilla remembers spawn
+    /// origin; the approximation only matters for mobs
+    /// that moved between surface and cave).
+    #[allow(clippy::too_many_arguments)]
+    fn counts(&self, world: &dyn BlockAccess, dimension: i32,
+              chunk_x: i32, chunk_z: i32,
+              pop: PopCategory, cave: bool, short: &str)
+        -> (usize, usize)
+    {
+        let (mut pop_count, mut species_count) = (0usize, 0usize);
+        let mut visit = |e: &DensityEntry| {
+            if e.dimension != dimension
+                || (e.chunk_x - chunk_x).abs() > 4
+                || (e.chunk_z - chunk_z).abs() > 4
+                || e.pop != Some(pop)
+            {
+                return;
+            }
+            if spawn_is_cave(world, e.block[0], e.block[1],
+                             e.block[2], dimension) != cave
+            {
+                return;
+            }
+            pop_count += 1;
+            if e.species == short {
+                species_count += 1;
+            }
+        };
+        match &self.buckets {
+            Some(buckets) => {
+                let bx = (chunk_x - 4).div_euclid(4)
+                    ..=(chunk_x + 4).div_euclid(4);
+                let bz = (chunk_z - 4).div_euclid(4)
+                    ..=(chunk_z + 4).div_euclid(4);
+                for x in bx {
+                    for z in bz.clone() {
+                        if let Some(idxs) =
+                            buckets.get(&(dimension, x, z))
+                        {
+                            for &i in idxs {
+                                visit(&self.entries[i as usize]);
+                            }
+                        }
+                    }
+                }
+            }
+            None => {
+                for e in &self.entries {
+                    visit(e);
+                }
+            }
+        }
+        (pop_count, species_count)
+    }
 }
 
 /// Spawn Y for a water mob in this column, or `None`.
@@ -19489,8 +20838,7 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
                      world: &dyn BlockAccess, ctx: &TickContext,
                      rng: &mut Rng,
                      next_id: &mut dyn FnMut() -> i64,
-                     existing: &[Mob],
-                     spawned_so_far: &[Mob]) -> Vec<Mob> {
+                     density: &DensityIndex) -> Vec<Mob> {
     let dim = player.dimension;
     let angle = rng.uniform(0.0, std::f64::consts::TAU);
     // Vanilla Bedrock spawn shell: 24-44 blocks at simulation
@@ -19639,8 +20987,7 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
     let (pop_cap, species_cap, mut pop_count, mut species_count) =
         match pop {
             Some(pop) => {
-                let (pc, sc) = density_counts(
-                    existing.iter().chain(spawned_so_far.iter()),
+                let (pc, sc) = density.counts(
                     world, dim, x.div_euclid(16), z.div_euclid(16),
                     pop, cave, name);
                 (population_cap(dim, pop, cave),
@@ -19773,9 +21120,62 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
                           rng: &mut Rng,
                           next_id: &mut dyn FnMut() -> i64) -> Vec<Mob> {
     let mut spawned = Vec::new();
-    if !ctx.do_mob_spawning {
+    if !ctx.do_mob_spawning
+        || !players.iter().any(|p| p.spawned && !p.dead)
+    {
         return spawned;
     }
+    // One classification pass over the existing population
+    // for the whole round: the per-dimension natural count
+    // (identical for every player in that dimension; it
+    // used to be a full mob-list scan per player), the
+    // density entries every attempt counts against, and
+    // the passive positions the daytime boost checks.
+    // Newly spawned mobs append to `density` /
+    // `passive_pos` as they land, so later players and
+    // attempts see exactly the population the old
+    // rescan-everything code saw. No RNG is drawn here,
+    // and attempt order is unchanged.
+    let mut natural_counts: Vec<(i32, usize)> = Vec::new();
+    let mut density = DensityIndex::new(
+        players.len() > 16 && entities.len() > 256);
+    let mut passive_pos: Vec<(i32, DVec3)> = Vec::new();
+    for e in entities {
+        if e.dead {
+            continue;
+        }
+        if e.natural {
+            match natural_counts.iter_mut()
+                .find(|(d, _)| *d == e.dimension)
+            {
+                Some((_, n)) => *n += 1,
+                None => natural_counts.push((e.dimension, 1)),
+            }
+        }
+        if let Some(entry) = density_entry(e) {
+            density.push(entry);
+        }
+        if e.def().map(|d| d.category) == Some(Category::Passive) {
+            passive_pos.push((e.dimension, e.position));
+        }
+    }
+    // At thousands of players the boost check is a spatial
+    // query, not a passive-list scan per player; passives
+    // spawned during the round append past `indexed` and
+    // are scanned directly (there are few per round).
+    let eligible_overworld = players.iter()
+        .filter(|p| p.spawned && !p.dead
+                && p.dimension == DIM_OVERWORLD)
+        .count();
+    let passive_index = if eligible_overworld > 96
+        && passive_pos.len() > 96
+    {
+        let indexed = passive_pos.len();
+        Some((NearIndex::build(passive_pos.clone(), 64.0, true),
+              indexed))
+    } else {
+        None
+    };
     for player in players {
         if !player.spawned || player.dead {
             continue;
@@ -19784,9 +21184,9 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
         // Vanilla Bedrock global cap: 200 environmentally
         // spawned mobs (breeding/eggs/summon/spawners do not
         // count; approximated here by the `natural` flag).
-        let natural_count = entities.iter()
-            .filter(|e| !e.dead && e.natural && e.dimension == dim)
-            .count();
+        let natural_count = natural_counts.iter()
+            .find(|(d, _)| *d == dim)
+            .map(|(_, n)| *n).unwrap_or(0);
         if natural_count + spawned.len() >= BEDROCK_GLOBAL_MOB_CAP {
             continue;
         }
@@ -19811,15 +21211,26 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
         // Empty-world daytime boost, still on the creature
         // cadence: a fresh world should not stay animal-free
         // for minutes, but the animal population cap (4 per
-        // 9x9 chunks) bounds what the boost can add.
-        let passive_near = entities.iter().chain(spawned.iter())
-            .any(|e| !e.dead && e.dimension == dim
-                 && e.def().map(|d| d.category)
-                     == Some(Category::Passive)
-                 && dist(e.position, player.position) <= 64.0);
-        if !passive_near && dim == DIM_OVERWORLD && ctx.is_day()
-            && due(Category::Passive)
-        {
+        // 9x9 chunks) bounds what the boost can add. The
+        // passive scan only runs when the boost can fire
+        // at all (it used to scan the whole mob list, with
+        // a `def()` lookup per mob, for every player on
+        // every round, including nights and rounds where
+        // the creature cadence was not due).
+        let boost_eligible = dim == DIM_OVERWORLD && ctx.is_day()
+            && due(Category::Passive);
+        let passive_near = boost_eligible
+            && match &passive_index {
+                Some((index, indexed)) =>
+                    index.any_within(dim, player.position, 64.0)
+                    || passive_pos[*indexed..].iter().any(|(d, pos)|
+                        *d == dim
+                        && dist_within(*pos, player.position, 64.0)),
+                None => passive_pos.iter().any(|(d, pos)|
+                    *d == dim
+                    && dist_within(*pos, player.position, 64.0)),
+            };
+        if boost_eligible && !passive_near {
             attempts.extend([Category::Passive; 2]);
         }
         for category in attempts {
@@ -19830,9 +21241,21 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
             }
             let new = try_natural_spawn(
                 player, category, world, ctx, rng, next_id,
-                entities, &spawned);
-            spawned.extend(new.into_iter().filter(|m|
-                ctx.difficulty > 0 || allowed_in_peaceful(&m.short)));
+                &density);
+            for m in new.into_iter().filter(|m|
+                ctx.difficulty > 0 || allowed_in_peaceful(&m.short))
+            {
+                if let Some(entry) = density_entry(&m) {
+                    density.push(entry);
+                }
+                if !m.dead
+                    && m.def().map(|d| d.category)
+                        == Some(Category::Passive)
+                {
+                    passive_pos.push((m.dimension, m.position));
+                }
+                spawned.push(m);
+            }
         }
     }
     spawned
@@ -26377,6 +27800,19 @@ mod tests {
     }
 
     #[test]
+    fn item_pickup_one_block_below_feet() {
+        // Regression (0.8.3 survival report): mining the block
+        // underfoot drops the item into the hole, resting one
+        // block below the player's feet; pickup must still
+        // be offered instead of the drop never being given.
+        let player = PlayerView::new(1, [0.5, 64.0, 0.5]);
+        let item = ItemEntity::new(
+            10, ItemStack::new("minecraft:dirt", 1, 0),
+            [0.5, 63.0, 0.5], [0.0, 0.0, 0.0], 0, 0);
+        assert!(item_pickup_candidate(&item, &[player]).is_some());
+    }
+
+    #[test]
     fn item_merge_partially_fills_to_stack_limit() {
         // Regression: two stacks whose total exceeds the limit
         // used to not merge at all. Vanilla fills one stack to
@@ -26593,6 +28029,106 @@ mod tests {
     }
 
     #[test]
+    fn dist_within_matches_dist_comparison() {
+        let cases: [(DVec3, DVec3, f64); 8] = [
+            ([0.0, 0.0, 0.0], [24.0, 0.0, 0.0], 24.0),
+            ([0.0, 0.0, 0.0], [24.000001, 0.0, 0.0], 24.0),
+            ([0.0, 0.0, 0.0], [3.0, 4.0, 0.0], 5.0),
+            ([-100.5, 64.0, 200.25], [30.0, -10.0, -40.0], 64.0),
+            ([0.0, 0.0, 0.0], [f64::NAN, 0.0, 0.0], 24.0),
+            ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], f64::NAN),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], -1.0),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0),
+        ];
+        for (a, b, r) in cases {
+            assert_eq!(dist_within(a, b, r), dist(a, b) <= r,
+                       "{a:?} {b:?} r={r}");
+        }
+    }
+
+    #[test]
+    fn near_index_grid_matches_linear_scan() {
+        // Deterministic scatter across dimensions, plus a
+        // NaN entry and an exact-boundary entry.
+        let mut entries: Vec<(i32, DVec3)> = Vec::new();
+        let mut seed = 0x1234_5678u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) % 2000) as f64 - 1000.0
+        };
+        for i in 0..600 {
+            entries.push((i % 3, [next(), next() / 10.0, next()]));
+        }
+        entries.push((0, [f64::NAN, 0.0, 0.0]));
+        entries.push((0, [64.0, 0.0, 0.0]));
+        let grid = NearIndex::build(entries.clone(), 64.0, true);
+        let flat = NearIndex::build(entries.clone(), 64.0, false);
+        for dim in 0..3 {
+            assert!(grid.any_in_dim(dim));
+            for q in [[0.0, 0.0, 0.0], [500.0, 10.0, -500.0],
+                      [-999.0, 0.0, 999.0], [64.0, 0.0, 0.0]] {
+                for r in [0.0, 24.0, 64.0, 96.0, 500.0] {
+                    assert_eq!(grid.any_within(dim, q, r),
+                               flat.any_within(dim, q, r),
+                               "dim={dim} q={q:?} r={r}");
+                }
+                assert_eq!(grid.nearest_dist2(dim, q),
+                           flat.nearest_dist2(dim, q),
+                           "nearest dim={dim} q={q:?}");
+            }
+        }
+        assert!(!grid.any_in_dim(7));
+        assert_eq!(grid.nearest_dist2(7, [0.0, 0.0, 0.0]),
+                   f64::INFINITY);
+        // Exact boundary counts as within.
+        assert!(grid.any_within(0, [0.0, 0.0, 0.0], 64.0));
+    }
+
+    #[test]
+    fn density_index_buckets_match_flat_counts() {
+        let world = FlatWorld::new();
+        let mut mobs: Vec<Mob> = Vec::new();
+        for i in 0..80i64 {
+            let kind = ["zombie", "cod", "pig", "creeper",
+                        "skeleton"][i as usize % 5];
+            mobs.push(spawn_mob(
+                100 + i, kind,
+                [(i * 37 % 400) as f64 - 200.0, 64.0,
+                 (i * 91 % 400) as f64 - 200.0],
+                (i % 2) as i32, true, false, None, None));
+        }
+        mobs[0].dead = true;
+        let mut bucketed = DensityIndex::new(true);
+        let mut flat = DensityIndex::new(false);
+        for m in &mobs {
+            if let Some(e) = density_entry(m) {
+                bucketed.push(e);
+                flat.push(e);
+            }
+        }
+        for dim in 0..2 {
+            for (cx, cz) in [(0, 0), (-5, 3), (10, -10), (2, 2)] {
+                for pop in [PopCategory::Animal,
+                            PopCategory::Monster,
+                            PopCategory::WaterAnimal] {
+                    for cave in [false, true] {
+                        for short in ["cod", "creeper", "zombie"] {
+                            assert_eq!(
+                                bucketed.counts(&world, dim, cx, cz,
+                                                pop, cave, short),
+                                flat.counts(&world, dim, cx, cz,
+                                            pop, cave, short),
+                                "dim={dim} c=({cx},{cz}) {pop:?} \
+                                 cave={cave} {short}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn natural_spawn_respects_bedrock_density_cap() {
         // Night on flat grass: surface monster cap is 8 per
         // 9x9 chunks (was Java 70 around the player).
@@ -26785,6 +28321,140 @@ mod tests {
         assert!(exposed[0].fire_ticks > 0
                 || exposed[0].health < exposed[0].max_health,
                 "bare zombie burns in daylight");
+    }
+
+    #[test]
+    fn daylight_burning_reaches_bedrock_owned_mobs() {
+        // Regression: ignition used to live inside mob_ai,
+        // which bedrock-owned mobs (the default engine) never
+        // run, so zombie/skeleton stood in daylight unburnt.
+        let world = FlatWorld::new();
+        let day = TickContext { tick: 0, time_of_day: 1000,
+                                ..Default::default() };
+        for species in ["zombie", "skeleton", "stray", "drowned"] {
+            let mut mobs = vec![spawn_mob(10, species,
+                [0.5, 64.0, 0.5], 0, false, false, None, None)];
+            mobs[0].ai_owner = AiOwner::Bedrock;
+            mobs[0].armor = [None, None, None, None];
+            mobs[0].held_item = None;
+            for t in 0..60 {
+                let c = TickContext { tick: t, ..day.clone() };
+                tick_mobs(&mut mobs, &world, &[], &c, 0.05);
+            }
+            assert!(mobs[0].fire_ticks > 0
+                    || mobs[0].health < mobs[0].max_health,
+                    "bedrock-owned {species} burns in daylight");
+        }
+        // Husk never burns; night never ignites; a stone roof
+        // (player-built shade above generation height) shades.
+        let mut husk = vec![spawn_mob(11, "husk",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        husk[0].ai_owner = AiOwner::Bedrock;
+        husk[0].armor = [None, None, None, None];
+        let mut night_zombie = vec![spawn_mob(12, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        night_zombie[0].ai_owner = AiOwner::Bedrock;
+        night_zombie[0].armor = [None, None, None, None];
+        let night = TickContext { tick: 0, time_of_day: 18000,
+                                  ..Default::default() };
+        let mut roofed_world = FlatWorld::new();
+        roofed_world.walls.insert((0, 67, 0));
+        let mut roofed = vec![spawn_mob(13, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        roofed[0].ai_owner = AiOwner::Bedrock;
+        roofed[0].armor = [None, None, None, None];
+        for t in 0..60 {
+            let c = TickContext { tick: t, ..day.clone() };
+            tick_mobs(&mut husk, &world, &[], &c, 0.05);
+            tick_mobs(&mut roofed, &roofed_world, &[], &c, 0.05);
+            let n = TickContext { tick: t, ..night.clone() };
+            tick_mobs(&mut night_zombie, &world, &[], &n, 0.05);
+        }
+        assert_eq!(husk[0].fire_ticks, 0, "husk does not burn");
+        assert_eq!(roofed[0].fire_ticks, 0,
+                   "roof shade prevents ignition");
+        assert_eq!(night_zombie[0].fire_ticks, 0,
+                   "no ignition at night");
+    }
+
+    #[test]
+    fn daylight_burn_kills_undead() {
+        let world = FlatWorld::new();
+        let day = TickContext { tick: 0, time_of_day: 1000,
+                                ..Default::default() };
+        for species in ["zombie", "skeleton"] {
+            let mut mobs = vec![spawn_mob(20, species,
+                [0.5, 64.0, 0.5], 0, false, false, None, None)];
+            mobs[0].ai_owner = AiOwner::Bedrock;
+            mobs[0].armor = [None, None, None, None];
+            mobs[0].held_item = None;
+            let mut death_tick = None;
+            for t in 0..1200u64 {
+                let c = TickContext { tick: t, ..day.clone() };
+                tick_mobs(&mut mobs, &world, &[], &c, 0.05);
+                if mobs[0].dead && death_tick.is_none() {
+                    death_tick = Some(t);
+                }
+            }
+            assert!(mobs[0].dead,
+                "{species} must die from daylight burning, \
+                 health={} fire_ticks={}",
+                mobs[0].health, mobs[0].fire_ticks);
+            assert!(death_tick.unwrap() < 600,
+                "{species} death tick {death_tick:?}");
+        }
+    }
+
+    /// Feet cell is fire (or lava) everywhere: mob contact
+    /// hazard world for the in-fire / in-lava damage tests.
+    struct FeetHazardWorld(&'static str);
+    impl BlockAccess for FeetHazardWorld {
+        fn block_name(&self, _x: i32, y: i32, _z: i32, _d: i32)
+            -> Cow<'_, str>
+        {
+            if y <= 63 {
+                Cow::Borrowed("minecraft:netherrack")
+            } else if y == 64 {
+                Cow::Borrowed(self.0)
+            } else {
+                Cow::Borrowed("minecraft:air")
+            }
+        }
+        fn surface_height(&self, _x: i32, _z: i32, _d: i32) -> i32 {
+            63
+        }
+    }
+
+    #[test]
+    fn mob_in_fire_block_and_lava_takes_damage() {
+        // Regression: mobs standing in a fire block took no
+        // damage and never ignited (only the player path
+        // checked the fire block); lava is pinned too.
+        let night = TickContext { tick: 0, time_of_day: 18000,
+                                  ..Default::default() };
+        for (block, ticks, min_loss) in [
+            ("minecraft:fire", 100u64, 5.0f64),
+            ("minecraft:lava", 60, 10.0),
+        ] {
+            let world = FeetHazardWorld(block);
+            let mut mobs = vec![spawn_mob(30, "pig",
+                [0.5, 64.0, 0.5], 0, false, false, None, None)];
+            mobs[0].ai_owner = AiOwner::Bedrock;
+            let start = mobs[0].health;
+            for t in 0..ticks {
+                let c = TickContext { tick: t, ..night.clone() };
+                tick_mobs(&mut mobs, &world, &[], &c, 0.05);
+                // Pin in the hazard cell (panic AI flees).
+                mobs[0].position = [0.5, 64.0, 0.5];
+                mobs[0].velocity = [0.0, 0.0, 0.0];
+            }
+            assert!(start - mobs[0].health >= min_loss
+                    || mobs[0].dead,
+                "pig in {block}: health {start} -> {}",
+                mobs[0].health);
+            assert!(mobs[0].fire_ticks > 0 || mobs[0].dead,
+                "pig in {block} ignites");
+        }
     }
 
     /// World with a lava strip east of spawn and water west.
@@ -31487,6 +33157,137 @@ mod tests {
         assert!(blast_resistance("minecraft:bedrock")
             .is_infinite());
         assert_eq!(blast_resistance("minecraft:tnt"), 0.0);
+    }
+
+    #[test]
+    fn plugin_ai_donor_profile_chases_and_bites() {
+        // A pig wearing zombie AI: donor template, composed
+        // goals, real tick path (physics included).
+        let world = FlatWorld::new();
+        let mut pig = Mob::new(20, "minecraft:pig",
+                               [0.5, 64.0, 0.5], 0);
+        let profile = PluginAiProfile::donor("zombie").unwrap();
+        assert!(profile.goals.iter().any(|g|
+            g.kind == PluginGoalKind::MeleeAttack));
+        pig.set_plugin_ai(AiOwner::Plugin,
+                          Some(Arc::new(profile)));
+        let player = PlayerView::new(99, [6.5, 64.0, 0.5]);
+        let mut mobs = vec![pig];
+        let events = run_ticks(&mut mobs, &world, &[player],
+                               100, 200);
+        assert!(mobs[0].position[0] > 3.0,
+                "pig chased the player: {:?}", mobs[0].position);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { player_id: 99, amount, .. }
+            if *amount > 0.0)),
+            "pig bit with donor damage");
+        assert_eq!(mobs[0].ai_json()["mode"], "plugin");
+    }
+
+    #[test]
+    fn plugin_ai_none_freezes_decisions_not_physics() {
+        let world = FlatWorld::new();
+        let mut zombie = Mob::new(21, "minecraft:zombie",
+                                  [0.5, 70.0, 0.5], 0);
+        zombie.set_plugin_ai(AiOwner::None, None);
+        let player = PlayerView::new(99, [2.5, 64.0, 0.5]);
+        let mut mobs = vec![zombie];
+        let events = run_ticks(&mut mobs, &world, &[player],
+                               100, 100);
+        assert!(mobs[0].position[1] < 65.0,
+                "gravity still applies: {:?}", mobs[0].position);
+        assert!((mobs[0].position[0] - 0.5).abs() < 0.5,
+                "no chase without AI: {:?}", mobs[0].position);
+        assert!(!events.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { .. })));
+    }
+
+    #[test]
+    fn plugin_ai_compose_and_validation() {
+        let base = PluginAiProfile::donor("zombie").unwrap();
+        let composed = base.compose(
+            &[serde_json::json!({"type": "guard",
+                                 "priority": 1, "radius": 8})],
+            &["wander".to_string()]).unwrap();
+        assert_eq!(composed.goals[0].kind,
+                   PluginGoalKind::Guard);
+        assert!(!composed.goals.iter().any(|g|
+            g.kind == PluginGoalKind::Wander));
+        assert!(PluginAiProfile::from_json("x",
+            &serde_json::json!(["fly_to_moon"])).is_err());
+        assert!(PluginAiProfile::from_json("x",
+            &serde_json::json!([])).is_err());
+        assert!(PluginAiProfile::donor("not_a_mob").is_none());
+        // Round-trip through JSON (queued action form).
+        let p = PluginAiProfile::from_json(
+            "guard", &composed.to_json()).unwrap();
+        assert_eq!(p.goals.len(), composed.goals.len());
+    }
+
+    #[test]
+    fn plugin_ai_follow_and_patrol_move() {
+        let world = FlatWorld::new();
+        let mut cow = Mob::new(22, "minecraft:cow",
+                               [0.5, 64.0, 0.5], 0);
+        let profile = PluginAiProfile::from_json("pet",
+            &serde_json::json!([
+                {"type": "follow_player", "range": 32,
+                 "stop_distance": 2.0},
+                "look_at_player"])).unwrap();
+        cow.set_plugin_ai(AiOwner::Plugin,
+                          Some(Arc::new(profile)));
+        let player = PlayerView::new(99, [10.5, 64.0, 0.5]);
+        let mut mobs = vec![cow];
+        run_ticks(&mut mobs, &world, &[player], 100, 200);
+        let d = dist(mobs[0].position, [10.5, 64.0, 0.5]);
+        assert!(d < 4.0, "cow followed to {d} blocks");
+    }
+
+    /// cargo test --release bench_plugin_ai -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_plugin_ai() {
+        let world = FlatWorld::new();
+        let player = PlayerView::new(99, [8.5, 64.0, 0.5]);
+        let make = |plugin: bool| -> Vec<Mob> {
+            (0..100).map(|i| {
+                let mut m = Mob::new(
+                    1000 + i, "minecraft:pig",
+                    [(i % 10) as f64, 64.0, (i / 10) as f64], 0);
+                if plugin {
+                    m.set_plugin_ai(AiOwner::Plugin, Some(
+                        Arc::new(PluginAiProfile::donor(
+                            "zombie").unwrap())));
+                }
+                m
+            }).collect()
+        };
+        for (label, plugin) in [("vanilla pig", false),
+                                ("plugin-ai pig (zombie donor)",
+                                 true)] {
+            let mut mobs = make(plugin);
+            // Warm up, then time 200 ticks.
+            run_ticks(&mut mobs, &world, &[player.clone()],
+                      0, 20);
+            let t = std::time::Instant::now();
+            run_ticks(&mut mobs, &world, &[player.clone()],
+                      20, 200);
+            let ns = t.elapsed().as_nanos() as f64
+                / (200.0 * 100.0);
+            println!("BENCH {label}: {ns:.0} ns/mob/tick");
+        }
+        // No-AI mob cost.
+        let mut mobs: Vec<Mob> = (0..100).map(|i| {
+            let mut m = Mob::new(2000 + i, "minecraft:zombie",
+                                 [(i % 10) as f64, 64.0,
+                                  (i / 10) as f64], 0);
+            m.set_plugin_ai(AiOwner::None, None);
+            m
+        }).collect();
+        let t = std::time::Instant::now();
+        run_ticks(&mut mobs, &world, &[player], 0, 200);
+        println!("BENCH no-ai zombie: {:.0} ns/mob/tick",
+                 t.elapsed().as_nanos() as f64 / (200.0 * 100.0));
     }
 
     #[test]

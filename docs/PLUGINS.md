@@ -53,8 +53,7 @@ class Hello(Plugin):
 
     @command("hello", description="Say hello")
     def hello(self, sender, args):
-        # World read + Bedrock form in two more lines (raw
-        # host_call; typed SDK wrappers are a follow-up):
+        # World read + Bedrock form in two more lines:
         block = self.host_call("world.get_block", x=0, y=64, z=0)
         self.host_call("player.send_form", player=sender.name,
                        title="Hello", content=str(block),
@@ -242,7 +241,8 @@ old plugins keep working. Declare only what you use:
 
 `world.read`, `world.write`, `entity.read`, `entity.write`,
 `player.read`, `player.write`, `chat.send`, `ui.forms`,
-`ui.scoreboard`, `ui.bossbar`, `command.dispatch`,
+`ui.scoreboard`, `ui.bossbar`, `ui.custom`, `entity.ai`,
+`command.dispatch`,
 `permissions.admin`, `services`, `scheduler`, `kv`, `config`,
 `network`, `filesystem.data`, `filesystem.full`
 
@@ -910,6 +910,111 @@ Scheduler tasks are owned by the plugin: disable cancels them all.
 > answers from snapshot data / `not_available:` (reads) — it does
 > not silently pretend to have applied.
 
+## Plugin mob AI
+
+Register behaviour once as **data**; the server tick loop executes
+it directly. No per-tick callback into your plugin (a subprocess
+plugin pays zero pipe round-trips per mob), and plugin AI runs
+**even when `mob-ai-enabled=false`** — that toggle gates only the
+vanilla engines. Capability: `entity.ai` (register/set) +
+`entity.write` (spawn).
+
+```python
+# Compose from a donor mob, add/remove goals:
+self.ai.register("guard", base="zombie",
+                 add=[{"type": "guard", "priority": 1,
+                       "radius": 16}],
+                 remove=["wander"])
+# Or hand-write the goal list (priority: lower runs first):
+self.ai.register("pet", goals=[
+    {"type": "follow_player", "range": 32, "stop_distance": 2.5},
+    "look_at_player",
+    {"type": "wander", "radius": 6}])
+
+self.spawn_entity("iron_golem", (x, y, z), ai="guard")
+self.spawn_entity("pig", (x, y, z), ai="vanilla:zombie")  # donor AI
+self.spawn_entity("zombie", (x, y, z), ai="none")         # statue
+self.spawn_entity("cow", (x, y, z), ai=["wander"])        # inline
+self.spawn_entity("cow", (x, y, z),
+                  ai={"base": "zombie", "remove": ["wander"]})
+self.set_ai(entity_id, "guard")   # or "own" to hand it back
+```
+
+`ai` spec forms (spawn + `entity.set_ai`, all SDKs):
+`"own"` (default, the mob's vanilla AI) · `"none"` (no decisions,
+body physics only) · `"vanilla:<mob>"` (donor behaviour template:
+category/behaviour/follow-range/damage become goals — a pig with
+zombie AI chases and bites; species-only systems like door-breaking
+or villager conversion do **not** transplant) · a registered
+profile name · a goal array · `{goals: [...]}` ·
+`{base, add, remove, speed_mult, damage_mult}`.
+An unknown profile/goal **refuses the call** — never a silent
+vanilla fallback. `entity.get` reports `ai: {mode, profile}`.
+
+Goals (`ai.goals` lists them at runtime): `melee_attack`,
+`ranged_attack` (projectile, keeps `stop_distance`),
+`follow_player`, `flee_player`, `flee_hurt` (panic), `wander`
+(around home), `patrol` (`points: [[x,y,z],…]`), `guard` (leash
+to home, attack intruders), `look_at_player` (concurrent),
+`idle`. Common fields: `priority`, `range`, `speed_mult`,
+`damage` (0 = host mob's table), `cooldown_ticks`,
+`stop_distance`, `radius`, `target`
+(`players|hostile_mobs|passive_mobs|mobs|all`), `projectile`.
+
+Host calls: `ai.register(name, goals|base+add+remove)`,
+`ai.unregister`, `ai.list`, `ai.get`, `ai.goals`,
+`entity.set_ai(id, ai)`, `entity.spawn(..., ai, name?, health?)`.
+
+Persistence: registered/donor/`none` AI is tagged on the mob and
+re-attaches after a restart once the plugin registers the same
+name again. Inline profiles are session-only. Disabling a plugin
+drops its registrations (new spawns refuse) but live mobs keep
+their already-attached profile until `set_ai`/death.
+
+## UI: forms, sidebar, bossbar, custom JSON UI, toast
+
+Typed wrappers exist in every SDK (`player.send_form(...)` /
+`ui.*` / `ai.*` in Python, `SimpleForm`/`Sidebar`/`RegisterAI`
+in Go, `simpleForm`/`sidebar`/`registerAi` in PHP,
+`ctx.send_simple_form`/`ctx.set_sidebar`/`ctx.register_ai` in
+Rust); the host calls below are the same surface raw.
+
+- **Forms** — `player.send_form(player, type=simple|modal|custom,
+  title, content, buttons=[{text, image:{type:path|url, data}}],
+  button1, button2, elements=[label|input|toggle|slider|
+  dropdown|step_slider])` → `{form_id}`. The answer is delivered
+  to the sending plugin as `form.response` **whether or not it
+  registered a listener**, so SDK `on_response` callbacks just
+  work: button index / bool / values array, `null` when closed.
+  `player.close_form(player)` closes it.
+- **Per-player sidebar** — `ui.sidebar(player, title, lines[≤15])`
+  in one call; the server diffs against the last lines sent to
+  that player (changed entries only, no flicker, duplicate lines
+  padded invisibly). `ui.clear_sidebar(player)`,
+  `ui.get_sidebar()`. This is separate from the global
+  `scoreboard.*` objectives (sidebar/list/belowname slots, teams).
+  Capability `ui.scoreboard`.
+- **Boss bar** — `bossbar.show(id, title, health 0..1, color,
+  overlay, players?|player?)`, `bossbar.update`, `bossbar.hide`,
+  `bossbar.get`. Per-plugin namespaced; disable hides them.
+- **Custom JSON UI** — `ui.custom(player, screen, data)`,
+  `ui.clear_custom(player)`. Bedrock renders custom screens from
+  a **resource pack's** JSON UI; the server channel packs bind
+  to is the title/actionbar text, so velors sends a versioned
+  payload (`velors-ui:1:<screen>:<data-json>`) as a JSON
+  actionbar title. Without the pack nothing extra renders; with
+  it, the pack's `hud_screen.json` shows the screen when
+  `$actionbar_text` carries the prefix. Starter pack:
+  `examples/plugins/showcase-python/ui-pack/` (not phone-verified
+  yet). Capability `ui.custom`.
+- **Toast / actionbar / title** — `player.send_toast(player,
+  title, message)` (ToastRequest), `player.send_actionbar`,
+  `player.send_title`.
+
+Full working example using all of the above:
+`examples/plugins/showcase-python/` (`/showcase`, `/showcase ai`,
+`/showcase form`, `/showcase ui`).
+
 ## Performance
 
 Dispatch is on the tick thread. Hooks check `has_listeners` before
@@ -1063,9 +1168,12 @@ every surface live (in priority order):
   PocketMine-shaped) are catalogued but ❌ unwired: they need a
   `has_listeners`-gated hook in the packet dispatch/send path,
   and payloads are packet name/id only (no raw Bedrock bytes).
-  Forms/scoreboard/bossbar API data is
-  validated/queued in `plugins.rs`; packet application needs the
-  server hooks above.
+  Forms/scoreboard/bossbar/sidebar/custom-UI/toast are
+  validated/queued in `plugins.rs` and applied by `server.rs`
+  packet appliers (ModalFormRequest, SetDisplayObjective/SetScore,
+  BossEvent, SetTitle JSON actionbar, ToastRequest); none is
+  phone-verified yet. Custom JSON UI additionally needs the
+  resource pack that defines the screen.
 - `inventory.click` payload is opaque; mob-on-mob before-damage
   inside the mob tick is not fired.
 - Event catalog is complete (223 Paper/PocketMine events, every
@@ -1094,3 +1202,9 @@ every surface live (in priority order):
   are name-based (offline mode), like ops.txt.
 - Typed command values are validated server-side; typed SDK
   parameter surfacing is a follow-up (raw `args` still delivered).
+- Plugin AI goals are steering-level (shared physics/collision,
+  no per-goal pathfinding yet): a guard/follow mob can get stuck
+  on complex terrain the way a steering mob does. Donor profiles
+  transplant behaviour, not species-only systems. Inline AI
+  profiles do not persist across restarts (registered/donor/none
+  do, via mob tags).

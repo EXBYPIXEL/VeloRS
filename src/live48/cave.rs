@@ -2650,7 +2650,7 @@ mod tests {
                  {{\"type\":\"minecraft:uniform\",\
                  \"min_inclusive\":0.1,\
                  \"max_exclusive\":0.9}},\
-                 \"velorstal_radius_multiplier\":\
+                 \"horizontal_radius_multiplier\":\
                  {{\"type\":\"minecraft:uniform\",\
                  \"min_inclusive\":0.7,\
                  \"max_exclusive\":1.4}},\
@@ -2759,7 +2759,7 @@ mod tests {
              \"thickness\":{\"type\":\"minecraft:trapezoid\",\
              \"min\":0.0,\"max\":6.0,\"plateau\":2.0},\
              \"width_smoothness\":3,\
-             \"velorstal_radius_factor\":{\"type\":\
+             \"horizontal_radius_factor\":{\"type\":\
              \"minecraft:uniform\",\"min_inclusive\":0.75,\
              \"max_exclusive\":1.0},\
              \"vertical_radius_default_factor\":1.0,\

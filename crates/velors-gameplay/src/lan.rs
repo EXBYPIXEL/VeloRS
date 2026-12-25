@@ -123,10 +123,13 @@ use level_event_targets::level_event_except;
 /// player and regress those call sites, so
 /// 2005 is translated to its Java counterpart 1505 here. Other
 /// production ids need no translation: 1500 (composter) and 1052
-/// (totem) are included under the same number in both editions, and
-/// 2001 (destroy), 2014 (punch chips) and 3600..=3602 (block
-/// cracking, Bedrock-only ids) fall in the Java else-branch, excluding
-/// the acting player who already sees the effect locally. Java ids
+/// (totem) are included under the same number in both editions.
+/// The mining ids 2001 (destroy), 2014 (punch chips) and
+/// 3600..=3602 (block cracking) are Bedrock-included below:
+/// Mojang's block-breaking doc lists cracking progress, crack
+/// particles and the destroy sound/particles as server-initiated,
+/// and PocketMine broadcasts them to chunk viewers including the
+/// breaker. Excluding the breaker left them mining in silence. Java ids
 /// with no audited Bedrock counterpart (e.g. 1026, 2019, 3000) are
 /// passed through untranslated — do not wire a Bedrock call site
 /// emitting one of those numbers for a different effect without
@@ -143,7 +146,7 @@ pub fn level_event_exclude<T: Copy>(
     // Bedrock client does not -- excluding the breaker left
     // them with no break sound at all (2021 is the no-sound
     // variant; 2001 carries the sound).
-    if event == 2001 {
+    if matches!(event, 2001 | 2014 | 3600..=3602) {
         return None;
     }
     let event = if event == 2005 { 1505 } else { event };
@@ -910,13 +913,14 @@ mod tests {
         // Bedrock 2005 crop-growth sparkle is Java 1505 bonemeal:
         // the bonemealing player must stay in the broadcast.
         assert_eq!(level_event_exclude(2005, Some(addr), false), None);
-        // Destroy reaches the breaker (sound); punch chips /
-        // block cracking stay excluded (client-local crack).
-        assert_eq!(level_event_exclude(2001, Some(addr), false), None);
-        for id in [2014_i64, 3600, 3601, 3602] {
+        // Destroy, punch chips and cracking all reach the
+        // breaker: they are server-initiated on Bedrock
+        // (Mojang block-breaking doc; PocketMine broadcasts
+        // to chunk viewers including the breaker).
+        for id in [2001_i64, 2014, 3600, 3601, 3602] {
             assert_eq!(
                 level_event_exclude(id, Some(addr), false),
-                Some(addr),
+                None,
                 "id {id}"
             );
         }

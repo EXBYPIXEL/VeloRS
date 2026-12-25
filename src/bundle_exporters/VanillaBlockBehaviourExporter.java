@@ -264,7 +264,19 @@ public final class VanillaBlockBehaviourExporter {
                 properties.add(property.getName(), values);
             }
             definition.add("properties", properties);
-            definition.add("default", net.minecraft.world.level.material.FluidState.CODEC.encodeStart(JsonOps.INSTANCE, fluid.defaultFluidState()).getOrThrow());
+            // The registered default is not falling (flowing forms at
+            // level 1); defaultFluidState() alone exported falling=true
+            // for every fluid, which the loader rightly refuses as a
+            // mismatched preparation. Normalize to the registered
+            // default the game itself starts from.
+            var defaultState = fluid.defaultFluidState();
+            if (defaultState.hasProperty(FlowingFluid.FALLING)) {
+                defaultState = defaultState.setValue(FlowingFluid.FALLING, false);
+            }
+            if (defaultState.hasProperty(FlowingFluid.LEVEL)) {
+                defaultState = defaultState.setValue(FlowingFluid.LEVEL, 1);
+            }
+            definition.add("default", net.minecraft.world.level.material.FluidState.CODEC.encodeStart(JsonOps.INSTANCE, defaultState).getOrThrow());
             fluidDefinitions.add(BuiltInRegistries.FLUID.getKey(fluid).toString(), definition);
         }
         result.add("fluid_state_definitions", fluidDefinitions);

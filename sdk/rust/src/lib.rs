@@ -344,6 +344,127 @@ impl Context {
         self.host_call("scheduler.cancel", json!({"task_id": task_id}));
     }
 
+    // -- UI + plugin AI --------------------------------------
+    // Form answers arrive as the `form.response` after-event
+    // (declare it in EVENTS, read it in on_event): payload
+    // {player, form_id, response, closed}.
+
+    /// Simple (button list) form; returns the form id.
+    pub fn send_simple_form(&self, player: &PlayerRef,
+                            title: &str, content: &str,
+                            buttons: &[&str]) -> u64 {
+        self.host_call("player.send_form", json!({
+            "player": player.name, "type": "simple",
+            "title": title, "content": content,
+            "buttons": buttons}))
+            .get("form_id").and_then(|f| f.as_u64()).unwrap_or(0)
+    }
+
+    /// Modal (two-button) form; returns the form id.
+    pub fn send_modal_form(&self, player: &PlayerRef,
+                           title: &str, content: &str,
+                           button1: &str, button2: &str) -> u64 {
+        self.host_call("player.send_form", json!({
+            "player": player.name, "type": "modal",
+            "title": title, "content": content,
+            "button1": button1, "button2": button2}))
+            .get("form_id").and_then(|f| f.as_u64()).unwrap_or(0)
+    }
+
+    /// Custom form; `elements` is a JSON array of element
+    /// objects (label/input/toggle/slider/dropdown/step_slider).
+    pub fn send_custom_form(&self, player: &PlayerRef,
+                            title: &str, elements: Json) -> u64 {
+        self.host_call("player.send_form", json!({
+            "player": player.name, "type": "custom",
+            "title": title, "elements": elements}))
+            .get("form_id").and_then(|f| f.as_u64()).unwrap_or(0)
+    }
+
+    /// Per-player sidebar in one call (max 15 lines, diffed
+    /// server-side so refreshes never flicker).
+    pub fn set_sidebar(&self, player: &PlayerRef, title: &str,
+                       lines: &[&str]) {
+        self.host_call("ui.sidebar", json!({
+            "player": player.name, "title": title,
+            "lines": lines}));
+    }
+
+    pub fn clear_sidebar(&self, player: &PlayerRef) {
+        self.host_call("ui.clear_sidebar",
+                       json!({"player": player.name}));
+    }
+
+    /// Show/update a boss bar (health 0..1).
+    pub fn bossbar(&self, id: &str, title: &str, health: f64,
+                   color: &str, overlay: &str) {
+        self.host_call("bossbar.show", json!({
+            "id": id, "title": title, "health": health,
+            "color": color, "overlay": overlay}));
+    }
+
+    pub fn hide_bossbar(&self, id: &str) {
+        self.host_call("bossbar.hide", json!({"id": id}));
+    }
+
+    /// Custom JSON UI screen (resource pack defines it).
+    pub fn custom_ui(&self, player: &PlayerRef, screen: &str,
+                     data: Json) {
+        self.host_call("ui.custom", json!({
+            "player": player.name, "screen": screen,
+            "data": data}));
+    }
+
+    pub fn send_toast(&self, player: &PlayerRef, title: &str,
+                      message: &str) {
+        self.host_call("player.send_toast", json!({
+            "player": player.name, "title": title,
+            "message": message}));
+    }
+
+    pub fn send_actionbar(&self, player: &PlayerRef,
+                          message: &str) {
+        self.host_call("player.send_actionbar", json!({
+            "player": player.name, "message": message}));
+    }
+
+    /// Register a named mob-AI profile from a goal list (goal
+    /// names or goal objects; see docs/PLUGINS.md). Data
+    /// executed by the server tick loop — no per-tick callback
+    /// into the plugin — and it runs even when vanilla mob AI
+    /// is disabled server-wide.
+    pub fn register_ai(&self, name: &str, goals: Json) -> Json {
+        self.host_call("ai.register",
+                       json!({"name": name, "goals": goals}))
+    }
+
+    /// Register a profile composed from a donor mob
+    /// ("zombie") or another profile, adding/removing goals.
+    pub fn register_ai_base(&self, name: &str, base: &str,
+                            add: Json, remove: Json) -> Json {
+        self.host_call("ai.register", json!({
+            "name": name, "base": base,
+            "add": add, "remove": remove}))
+    }
+
+    /// Spawn a mob. `ai`: json!("own") | json!("none") |
+    /// json!("vanilla:zombie") | json!("my-profile") | goal
+    /// array | json!({"base": "zombie", "add": [...]}).
+    pub fn spawn_entity(&self, entity_type: &str,
+                        position: (f64, f64, f64), ai: Json) {
+        self.host_call("entity.spawn", json!({
+            "type": entity_type,
+            "position": {"x": position.0, "y": position.1,
+                         "z": position.2},
+            "ai": ai}));
+    }
+
+    /// Change a live mob's AI (same `ai` forms as spawn).
+    pub fn set_ai(&self, entity_id: i64, ai: Json) {
+        self.host_call("entity.set_ai",
+                       json!({"id": entity_id, "ai": ai}));
+    }
+
     pub fn register_service(&self, name: &str, version: &str,
                             priority: i64) {
         self.host_call("services.register", json!({

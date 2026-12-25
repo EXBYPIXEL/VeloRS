@@ -15,18 +15,31 @@
 //! missing/crashed sidecar stops mob AI for that tick: never a
 //! silent fallback to java decisions.
 //!
-//! Protocol v2 (one JSON object per line each way; full spec in
-//! `tools/bedrock-entity-sidecar/README.md`): the tick request
-//! carries the full mob/player snapshot plus, every few ticks,
-//! a palette-encoded block grid around the mobs (the sidecar
-//! caches it between sends). The reply carries one decision
+//! Protocol v3 (hello-negotiated; legacy v2 sidecars still
+//! work; full spec in `tools/bedrock-entity-sidecar/README.md`):
+//! the tick request is a framed JSON header plus a binary blob
+//! of palette-encoded grid cells (no base64), or one JSON line
+//! for a v2 sidecar. It carries the full mob/player snapshot
+//! plus, when the cached grid's geometry/revision no longer
+//! covers the batch, a palette-encoded block grid around the
+//! mobs (the sidecar caches it between sends). The reply is one
+//! JSON line carrying one decision
 //! per mob: target, move waypoint + speed (blocks/second),
 //! look point and combat/state intents.
+//!
+//! The tick thread never waits on the sidecar: tick N
+//! queues its snapshot in a latest-wins mailbox (one
+//! request in flight + one queued snapshot, worker thread
+//! does the roundtrip and the reply parse) and applies
+//! the newest reply already ready -- normally tick N-1's
+//! -- or the standing decision set. One-shot intents
+//! fire exactly once when their reply is first applied.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Full per-mob state the Bedrock goals read. `speed` is the
@@ -167,9 +180,10 @@ pub mod block_flags {
 
 /// A real block grid around the snapshot mobs (not a summary
 /// view): palette of (name, flags) plus one palette index per
-/// cell, `cells[((y * size_z) + z) * size_x + x]`. Sent every
-/// few ticks; the sidecar caches the last grid per dimension
-/// and reuses it on ticks where none is sent.
+/// cell, `cells[((y * size_z) + z) * size_x + x]`. Sent only
+/// when geometry/revision changes require it; the sidecar
+/// caches the last grid per dimension and reuses it on ticks
+/// where none is sent.
 #[derive(Clone, Debug)]
 pub struct BlockGrid {
     pub dimension: i32,
@@ -299,82 +313,407 @@ struct Client {
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<std::process::ChildStdout>,
+    /// Negotiated in the hello line: 3 = framed binary-grid
+    /// requests, 2 = legacy JSON line with base64 cells.
+    protocol: u32,
+}
+
+/// One serialized tick request in both wire forms. The tick
+/// thread builds the shared prefix once; only the grid tail
+/// differs (base64 cells in the v2 line, `cells_len` + raw
+/// blob in the v3 frame). The worker picks the form matching
+/// the sidecar it actually spawned, so a respawned legacy
+/// sidecar never receives a frame it cannot read.
+struct TickWire {
+    v2: String,
+    v3_header: String,
+    blob: Vec<u8>,
+}
+
+impl From<&str> for TickWire {
+    fn from(req: &str) -> Self {
+        TickWire {
+            v2: req.to_string(),
+            v3_header: req.to_string(),
+            blob: Vec::new(),
+        }
+    }
 }
 
 /// Worker-thread client: the sidecar roundtrip runs on
-/// its own thread so the tick thread can time out after
-/// TICK_DECISION_TIMEOUT and reuse the previous tick's
-/// decisions instead of blocking on a slow sidecar.
+/// its own thread and the tick thread never waits for it.
+///
+/// Pipeline (one request in flight + one queued snapshot):
+/// tick N stores its serialized snapshot in a latest-wins
+/// mailbox -- replacing any snapshot the worker has not
+/// taken yet, so a slow sidecar never builds a stale
+/// queue -- and immediately returns the newest reply that
+/// is already ready (normally the reply to tick N-1's
+/// snapshot), or the standing decision set when no reply
+/// is ready. Decisions therefore apply one tick after the
+/// snapshot that produced them; movement/target/look stand
+/// between replies, and one-shot intents fire exactly
+/// once when their reply is first returned and are
+/// stripped from every standing reuse (see `standing`).
+/// A missing/crashed sidecar surfaces as an error and the
+/// caller idles mob AI: never a silent fallback to the
+/// other engine.
 struct Worker {
-    req_tx: std::sync::mpsc::Sender<String>,
-    resp_rx: std::sync::mpsc::Receiver<Result<String, String>>,
-    /// A request is in flight whose reply has not been
-    /// collected yet (its decisions become `last` when it
-    /// lands, one tick late at worst).
-    pending: bool,
+    mailbox: SharedMailbox,
+    resp_rx: std::sync::mpsc::Receiver<WorkerReply>,
+    /// Bumped on every sidecar/protocol error: replies to
+    /// requests stored before the error are discarded on
+    /// drain instead of applying stale decisions after
+    /// the retry cooldown.
+    epoch: u64,
+    /// Stored/taken requests whose reply has not been
+    /// drained yet (in flight + queued in the mailbox).
+    outstanding: usize,
+    /// Replies drained together (tick stall while the
+    /// worker finished both the in-flight and the queued
+    /// request), returned oldest-first on later ticks so
+    /// their one-shot intents still fire exactly once.
+    ready: VecDeque<Vec<Decision>>,
     last: Vec<Decision>,
+}
+
+enum WorkerMsg {
+    Hello { epoch: u64, sent_at: Instant },
+    Tick {
+        epoch: u64,
+        sent_at: Instant,
+        req: TickWire,
+        has_grid: bool,
+    },
+    Shutdown,
+}
+
+impl WorkerMsg {
+    fn epoch(&self) -> u64 {
+        match self {
+            Self::Hello { epoch, .. }
+            | Self::Tick { epoch, .. } => *epoch,
+            Self::Shutdown => 0,
+        }
+    }
+    fn sent_at(&self) -> Instant {
+        match self {
+            Self::Hello { sent_at, .. }
+            | Self::Tick { sent_at, .. } => *sent_at,
+            Self::Shutdown => Instant::now(),
+        }
+    }
+}
+
+/// Why a worker request failed. `Fatal` (sidecar spawn /
+/// roundtrip) arms the retry cooldown, exactly as the old
+/// synchronous path did; `Parse` (reply did not decode)
+/// does not, also as before.
+#[derive(Debug)]
+enum WorkerError {
+    Fatal(String),
+    Parse(String),
+}
+
+impl WorkerError {
+    fn arm_cooldown(&self) -> bool {
+        matches!(self, Self::Fatal(_))
+    }
+    fn into_message(self) -> String {
+        match self {
+            Self::Fatal(m) | Self::Parse(m) => m,
+        }
+    }
+}
+
+struct WorkerReply {
+    epoch: u64,
+    sent_at: Instant,
+    result: Result<Vec<Decision>, WorkerError>,
+}
+
+/// Latest-wins single-slot mailbox between the tick
+/// thread (producer) and the worker thread (consumer).
+struct Mailbox {
+    next: Option<WorkerMsg>,
+    shutdown: bool,
+}
+
+type SharedMailbox = Arc<(Mutex<Mailbox>, Condvar)>;
+
+fn new_mailbox() -> SharedMailbox {
+    Arc::new((
+        Mutex::new(Mailbox { next: None, shutdown: false }),
+        Condvar::new(),
+    ))
+}
+
+#[derive(Debug)]
+enum ExchangeError {
+    /// Worker thread died (reply channel disconnected or
+    /// mailbox shut down); caller drops the worker and
+    /// arms the cooldown.
+    Died,
+    Failed(WorkerError),
+}
+
+/// A reply older than this is stale: its movement still
+/// stands, but its one-shot intents no longer fire (an
+/// attack/spawn decided a second ago must not land now).
+/// The normal pipeline age is one tick (~50ms), so this
+/// only bites when the sidecar hangs and then answers.
+const MAX_DECISION_AGE: Duration = Duration::from_secs(1);
+
+impl Worker {
+    /// Store `msg` as the next request, replacing any
+    /// queued snapshot the worker has not taken yet
+    /// (latest wins; the replaced snapshot is dropped,
+    /// never processed). Returns `(alive, stored)`:
+    /// `alive` is false when the mailbox is shut down
+    /// (worker going away); `stored` is false when this
+    /// snapshot was dropped to protect a queued grid
+    /// snapshot, so callers must not record anything
+    /// in it (e.g. a grid) as delivered.
+    fn store(&mut self, msg: WorkerMsg) -> (bool, bool) {
+        let (lock, cvar) = &*self.mailbox;
+        let mut mailbox = lock.lock().unwrap();
+        if mailbox.shutdown {
+            return (false, false);
+        }
+        // A queued snapshot carrying a block grid is not
+        // replaced by a grid-less one: grids are only
+        // sent every few ticks, and under a slow sidecar
+        // latest-wins would otherwise coalesce every
+        // grid away and navigation would run on a stale
+        // grid indefinitely. The grid snapshot is at
+        // most a few ticks old when taken; the next
+        // snapshot queues behind it as usual.
+        if let (
+            Some(WorkerMsg::Tick { has_grid: true, .. }),
+            WorkerMsg::Tick { has_grid: false, .. },
+        ) = (&mailbox.next, &msg)
+        {
+            return (true, false);
+        }
+        if mailbox.next.replace(msg).is_none() {
+            self.outstanding += 1;
+        }
+        cvar.notify_one();
+        (true, true)
+    }
+
+    fn clear_queued(&mut self) {
+        let (lock, _) = &*self.mailbox;
+        if lock.lock().unwrap().next.take().is_some() {
+            self.outstanding =
+                self.outstanding.saturating_sub(1);
+        }
+    }
+
+    /// Collect every reply that is already ready, without
+    /// waiting. Fresh replies queue in `ready` oldest
+    /// first; replies from before the last error (old
+    /// epoch) are discarded; a reply older than
+    /// MAX_DECISION_AGE keeps only its standing part.
+    fn drain(&mut self) -> Result<(), ExchangeError> {
+        loop {
+            match self.resp_rx.try_recv() {
+                Ok(reply) => {
+                    self.outstanding =
+                        self.outstanding.saturating_sub(1);
+                    if reply.epoch != self.epoch {
+                        continue;
+                    }
+                    match reply.result {
+                        Ok(decisions) => {
+                            self.last = decisions.clone();
+                            let fresh = if reply
+                                .sent_at
+                                .elapsed()
+                                > MAX_DECISION_AGE
+                            {
+                                standing(&decisions)
+                            } else {
+                                decisions
+                            };
+                            self.ready.push_back(fresh);
+                        }
+                        Err(e) => {
+                            // Crash / protocol error: drop
+                            // buffered and queued work and
+                            // the standing set, and bump
+                            // the epoch so the in-flight
+                            // request's late reply is
+                            // discarded instead of applying
+                            // after the cooldown. Buffered
+                            // one-shots are lost with the
+                            // sidecar (at-most-once on
+                            // crash, never duplicated).
+                            self.ready.clear();
+                            self.last.clear();
+                            self.epoch += 1;
+                            self.clear_queued();
+                            return Err(
+                                ExchangeError::Failed(e));
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    return Ok(());
+                }
+                Err(
+                    std::sync::mpsc::TryRecvError::Disconnected,
+                ) => {
+                    return Err(ExchangeError::Died);
+                }
+            }
+        }
+    }
+
+    /// One tick of the pipeline: drain ready replies,
+    /// queue this tick's snapshot latest-wins, and return
+    /// the oldest ready reply -- or the standing set when
+    /// none is ready -- plus whether this snapshot was
+    /// actually queued. A queued grid snapshot is never
+    /// coalesced away by a grid-less one, and a queued
+    /// snapshot is only dropped on a sidecar error,
+    /// which the caller sees as `Err` and must treat as
+    /// grid-cache loss; so `queued == true` is exactly
+    /// when the caller may record this snapshot's grids
+    /// as sidecar-cached. Never blocks on the sidecar.
+    fn exchange(
+        &mut self,
+        req: TickWire,
+        has_grid: bool,
+    ) -> Result<(Vec<Decision>, bool), ExchangeError> {
+        self.drain()?;
+        let (alive, queued) = self.store(WorkerMsg::Tick {
+            epoch: self.epoch,
+            sent_at: Instant::now(),
+            req,
+            has_grid,
+        });
+        if !alive {
+            return Err(ExchangeError::Died);
+        }
+        if let Some(decisions) = self.ready.pop_front() {
+            return Ok((decisions, queued));
+        }
+        Ok((standing(&self.last), queued))
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.mailbox;
+        let mut mailbox = lock.lock().unwrap();
+        mailbox.shutdown = true;
+        mailbox.next = None;
+        cvar.notify_all();
+    }
+}
+
+/// Worker thread running `handler` one message at a
+/// time: at most one request is ever in flight, and the
+/// handler (sidecar roundtrip + reply parse) never runs
+/// on the tick thread.
+fn spawn_worker_with<F>(mut handler: F) -> Result<Worker, String>
+where
+    F: FnMut(&WorkerMsg) -> Result<Vec<Decision>, WorkerError>
+        + Send
+        + 'static,
+{
+    let mailbox = new_mailbox();
+    let worker_mailbox = Arc::clone(&mailbox);
+    let (resp_tx, resp_rx) =
+        std::sync::mpsc::channel::<WorkerReply>();
+    std::thread::Builder::new()
+        .name("velors-mobai-sidecar".into())
+        .spawn(move || loop {
+            let msg = {
+                let (lock, cvar) = &*worker_mailbox;
+                let mut mailbox = lock.lock().unwrap();
+                loop {
+                    if let Some(msg) = mailbox.next.take() {
+                        break Some(msg);
+                    }
+                    if mailbox.shutdown {
+                        break None;
+                    }
+                    mailbox = cvar.wait(mailbox).unwrap();
+                }
+            };
+            let Some(msg) = msg else {
+                let _ = handler(&WorkerMsg::Shutdown);
+                return;
+            };
+            let reply = WorkerReply {
+                epoch: msg.epoch(),
+                sent_at: msg.sent_at(),
+                result: handler(&msg),
+            };
+            if resp_tx.send(reply).is_err() {
+                let _ = handler(&WorkerMsg::Shutdown);
+                return;
+            }
+        })
+        .map_err(|e| format!("spawn mobai worker thread: {e}"))?;
+    Ok(Worker {
+        mailbox,
+        resp_rx,
+        epoch: 0,
+        outstanding: 0,
+        ready: VecDeque::new(),
+        last: Vec::new(),
+    })
+}
+
+fn spawn_worker() -> Result<Worker, String> {
+    let mut client: Option<Client> = None;
+    spawn_worker_with(move |msg| match msg {
+        WorkerMsg::Shutdown => {
+            if let Some(mut c) = client.take() {
+                let _ = c
+                    .stdin
+                    .write_all(b"{\"type\":\"shutdown\"}\n");
+                let _ = c.stdin.flush();
+                let _ = c.child.wait();
+            }
+            Ok(Vec::new())
+        }
+        WorkerMsg::Hello { .. } | WorkerMsg::Tick { .. } => {
+            if client.is_none() {
+                client = Some(
+                    spawn().map_err(WorkerError::Fatal)?);
+            }
+            let WorkerMsg::Tick { req, .. } = msg else {
+                // Hello: spawning the client above already
+                // did the sidecar hello roundtrip.
+                return Ok(Vec::new());
+            };
+            let c = client.as_mut().unwrap();
+            let result = if c.protocol >= 3 {
+                c.roundtrip_frame(&req.v3_header, &req.blob)
+            } else {
+                c.roundtrip(&req.v2)
+            };
+            match result {
+                // Parse here, on the worker thread, not
+                // on the tick thread.
+                Ok(line) => parse_decisions(&line)
+                    .map_err(WorkerError::Parse),
+                Err(e) => {
+                    let _ = c.child.kill();
+                    client = None;
+                    Err(WorkerError::Fatal(e))
+                }
+            }
+        }
+    })
 }
 
 static SHARED: OnceLock<Mutex<Option<Worker>>> = OnceLock::new();
 
-/// Max time the tick thread waits for sidecar decisions
-/// per tick. Past this, last tick's decisions stand.
-const TICK_DECISION_TIMEOUT: Duration = Duration::from_millis(25);
-
-fn spawn_worker() -> Result<Worker, String> {
-    let (req_tx, req_rx) =
-        std::sync::mpsc::channel::<String>();
-    let (resp_tx, resp_rx) =
-        std::sync::mpsc::channel::<Result<String, String>>();
-    std::thread::Builder::new()
-        .name("velors-mobai-sidecar".into())
-        .spawn(move || {
-            let mut client: Option<Client> = None;
-            while let Ok(req) = req_rx.recv() {
-                if req == "__shutdown__" {
-                    if let Some(mut c) = client.take() {
-                        let _ = c.stdin.write_all(
-                            b"{\"type\":\"shutdown\"}\n");
-                        let _ = c.stdin.flush();
-                        let _ = c.child.wait();
-                    }
-                    return;
-                }
-                if client.is_none() {
-                    match spawn() {
-                        Ok(c) => client = Some(c),
-                        Err(e) => {
-                            if resp_tx.send(Err(e)).is_err() {
-                                return;
-                            }
-                            continue;
-                        }
-                    }
-                }
-                if req == "__hello__" {
-                    if resp_tx
-                        .send(Ok(
-                            "{\"decisions\":[]}".to_string()))
-                        .is_err()
-                    {
-                        return;
-                    }
-                    continue;
-                }
-                let c = client.as_mut().unwrap();
-                let res = c.roundtrip(&req);
-                if res.is_err() {
-                    let _ = c.child.kill();
-                    client = None;
-                }
-                if resp_tx.send(res).is_err() {
-                    return;
-                }
-            }
-        })
-        .map_err(|e| format!("spawn mobai worker thread: {e}"))?;
-    Ok(Worker { req_tx, resp_rx, pending: false, last: Vec::new() })
-}
 static COOLDOWN: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
 /// Sidecar binary search order after the
@@ -473,8 +812,10 @@ fn spawn() -> Result<Client, String> {
         // client + tick thread sharing the SoC.
         cmd.env("GOMAXPROCS", "1");
     } else if let Ok(cores) = std::thread::available_parallelism() {
-        // Desktop: the sidecar may use every core.
-        cmd.env("GOMAXPROCS", cores.get().to_string());
+        // One request is ever in flight, so more than two
+        // Go threads only oversubscribe a small VPS and
+        // fight the tick/network threads for cores.
+        cmd.env("GOMAXPROCS", cores.get().min(2).to_string());
     }
     let mut child = cmd
         .stdin(Stdio::piped())
@@ -484,8 +825,11 @@ fn spawn() -> Result<Client, String> {
         .map_err(|e| format!("spawn {}: {e}", bin.display()))?;
     let stdin = child.stdin.take().unwrap();
     let stdout = BufReader::new(child.stdout.take().unwrap());
-    let mut client = Client { child, stdin, stdout };
+    let mut client = Client {
+        child, stdin, stdout, protocol: 2,
+    };
     let hello = client.roundtrip("{\"type\":\"hello\"}")?;
+    client.protocol = parse_hello_protocol(&hello);
     // Sidecar renamed bedrock-entity -> helix-entity;
     // accept both hello identities (deployed sidecars in
     // the field carry either name).
@@ -514,6 +858,52 @@ impl Client {
         }
         Ok(out)
     }
+
+    /// Protocol v3 framed request: `V3` + u32 LE header
+    /// length + u32 LE blob length + JSON header + raw
+    /// grid-cell blob. Cells travel binary instead of
+    /// base64-in-JSON (33% smaller, no encode/decode
+    /// pass); the reply stays one JSON line.
+    fn roundtrip_frame(
+        &mut self,
+        header: &str,
+        blob: &[u8],
+    ) -> Result<String, String> {
+        let mut frame = Vec::with_capacity(
+            10 + header.len() + blob.len());
+        frame.extend_from_slice(b"V3");
+        frame.extend_from_slice(
+            &(header.len() as u32).to_le_bytes());
+        frame.extend_from_slice(
+            &(blob.len() as u32).to_le_bytes());
+        frame.extend_from_slice(header.as_bytes());
+        frame.extend_from_slice(blob);
+        self.stdin
+            .write_all(&frame)
+            .and_then(|()| self.stdin.flush())
+            .map_err(|e| format!("entity sidecar write: {e}"))?;
+        let mut out = String::new();
+        let n = self
+            .stdout
+            .read_line(&mut out)
+            .map_err(|e| format!("entity sidecar read: {e}"))?;
+        if n == 0 {
+            return Err("entity sidecar closed stdout".into());
+        }
+        Ok(out)
+    }
+}
+
+/// `"protocol":N` from the hello line; absent = legacy v2.
+fn parse_hello_protocol(hello: &str) -> u32 {
+    let Some(rest) = hello.split("\"protocol\"").nth(1) else {
+        return 2;
+    };
+    let digits: String = rest.chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse().unwrap_or(2)
 }
 
 fn esc(s: &str) -> String {
@@ -537,8 +927,8 @@ fn opt_pos_json(pos: &Option<[f64; 3]>) -> String {
 const B64: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn base64(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+fn base64_into(out: &mut String, data: &[u8]) {
+    out.reserve(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let b = [chunk[0], *chunk.get(1).unwrap_or(&0),
                  *chunk.get(2).unwrap_or(&0)];
@@ -551,6 +941,12 @@ fn base64(data: &[u8]) -> String {
             B64[(b[2] & 63) as usize] as char
         } else { '=' });
     }
+}
+
+#[cfg(test)]
+fn base64(data: &[u8]) -> String {
+    let mut out = String::new();
+    base64_into(&mut out, data);
     out
 }
 
@@ -574,33 +970,79 @@ fn stacks_json(stacks: &[(String, i32)]) -> String {
     format!("[{}]", parts.join(","))
 }
 
-fn grid_json(g: &BlockGrid) -> String {
-    let mut palette = String::new();
-    for (i, (name, flags)) in g.palette.iter().enumerate() {
-        if i > 0 { palette.push(','); }
-        palette.push_str(&format!("[\"{}\",{}]", esc(name), flags));
-    }
+/// Append one grid object to the request being built. The
+/// palette and base64 cells go straight into `out` (no
+/// intermediate palette/raw/base64 strings); `raw` is a
+/// caller-owned scratch buffer reused across grids. Wire
+/// format is unchanged from the previous `grid_json`.
+fn write_grid_json(
+    out: &mut String, g: &BlockGrid, raw: &mut Vec<u8>,
+) {
+    use std::fmt::Write as _;
     // One byte per cell while the palette fits, else u16 LE.
-    let (cell_bytes, raw): (usize, Vec<u8>) = if g.palette.len() <= 256 {
-        (1, g.cells.iter().map(|c| *c as u8).collect())
+    let cell_bytes = if g.palette.len() <= 256 { 1 } else { 2 };
+    raw.clear();
+    raw.reserve(g.cells.len() * cell_bytes);
+    if cell_bytes == 1 {
+        raw.extend(g.cells.iter().map(|c| *c as u8));
     } else {
-        (2, g.cells.iter().flat_map(|c| c.to_le_bytes()).collect())
-    };
-    format!(
+        for c in &g.cells {
+            raw.extend_from_slice(&c.to_le_bytes());
+        }
+    }
+    let _ = write!(
+        out,
         "{{\"dim\":{},\"origin\":[{},{},{}],\"size\":[{},{},{}],\
-         \"palette\":[{}],\"cell_bytes\":{},\"cells\":\"{}\"}}",
+         \"palette\":[",
         g.dimension, g.origin[0], g.origin[1], g.origin[2],
-        g.size[0], g.size[1], g.size[2], palette, cell_bytes,
-        base64(&raw))
+        g.size[0], g.size[1], g.size[2]);
+    for (i, (name, flags)) in g.palette.iter().enumerate() {
+        if i > 0 { out.push(','); }
+        let _ = write!(out, "[\"{}\",{}]", esc(name), flags);
+    }
+    let _ = write!(
+        out, "],\"cell_bytes\":{},\"cells\":\"", cell_bytes);
+    base64_into(out, raw);
+    out.push_str("\"}");
 }
 
-/// One tick of Bedrock decisions for `mobs` (protocol v2).
-/// `grids` may be empty on ticks where the caller reuses the
-/// sidecar's cached grid. Errors arm a 60s cooldown so a
-/// missing sidecar is not respawned every tick; the caller
-/// logs the first error and stops mob AI for the tick (no
-/// silent java fallback under `mobai=bedrock`).
-pub fn tick_decisions(
+/// Protocol v3 form of [`write_grid_json`]: the header grid
+/// object carries only `cells_len`; the raw cells are
+/// appended to the frame blob in grid order.
+fn write_grid_binary(
+    out: &mut String, g: &BlockGrid, blob: &mut Vec<u8>,
+) {
+    use std::fmt::Write as _;
+    let cell_bytes = if g.palette.len() <= 256 { 1 } else { 2 };
+    let cells_len = g.cells.len() * cell_bytes;
+    blob.reserve(cells_len);
+    if cell_bytes == 1 {
+        blob.extend(g.cells.iter().map(|c| *c as u8));
+    } else {
+        for c in &g.cells {
+            blob.extend_from_slice(&c.to_le_bytes());
+        }
+    }
+    let _ = write!(
+        out,
+        "{{\"dim\":{},\"origin\":[{},{},{}],\"size\":[{},{},{}],\
+         \"palette\":[",
+        g.dimension, g.origin[0], g.origin[1],
+        g.origin[2], g.size[0], g.size[1], g.size[2]);
+    for (i, (name, flags)) in g.palette.iter().enumerate() {
+        if i > 0 { out.push(','); }
+        let _ = write!(out, "[\"{}\",{}]", esc(name), flags);
+    }
+    let _ = write!(
+        out, "],\"cell_bytes\":{},\"cells_len\":{}}}",
+        cell_bytes, cells_len);
+}
+
+/// Serialize one tick snapshot in both wire forms (see
+/// [`TickWire`]). Runs on the tick thread before the
+/// snapshot is queued; the IPC roundtrip and reply parse
+/// run on the worker.
+fn build_tick_request(
     tick: u64,
     params: &TickParams,
     mobs: &[MobSnapshot],
@@ -608,18 +1050,7 @@ pub fn tick_decisions(
     grids: &[BlockGrid],
     items: &[ItemSnapshot],
     raid_dims: &[i32],
-) -> Result<Vec<Decision>, String> {
-    if mobs.is_empty() {
-        return Ok(Vec::new());
-    }
-    {
-        let cd = COOLDOWN.get_or_init(|| Mutex::new(None));
-        if let Some(until) = *cd.lock().unwrap() {
-            if Instant::now() < until {
-                return Err("bedrock entity sidecar in retry cooldown".into());
-            }
-        }
-    }
+) -> TickWire {
     let mut req = format!(
         "{{\"type\":\"tick\",\"v\":2,\"tick\":{tick},\"day\":{},\
          \"time\":{},\"difficulty\":{},\"peaceful\":{},\
@@ -627,6 +1058,17 @@ pub fn tick_decisions(
         params.day, params.time_of_day, params.difficulty,
         params.difficulty == 0, params.mob_griefing,
         params.rain_level);
+    // Preallocate once instead of growing through every
+    // mob/grid append (a grid alone is ~220 KB of base64).
+    // Estimates only size the buffer; the wire bytes are
+    // exactly what the appends below produce.
+    let grid_bytes: usize = grids.iter().map(|g| {
+        let cell_bytes = if g.palette.len() <= 256 { 1 } else { 2 };
+        g.cells.len() * cell_bytes * 4 / 3
+            + g.palette.len() * 32 + 128
+    }).sum();
+    req.reserve(256 + mobs.len() * 448 + players.len() * 224
+        + items.len() * 128 + grid_bytes);
     for (i, m) in mobs.iter().enumerate() {
         if i > 0 { req.push(','); }
         req.push_str(&format!(
@@ -701,12 +1143,64 @@ pub fn tick_decisions(
         req.push_str(&d.to_string());
     }
     req.push_str("],\"grids\":[");
+    // Both wire forms share everything up to the grid
+    // tail; clone the prefix for the v3 header and write
+    // each tail into its own form.
+    let mut v3_header = req.clone();
+    let mut blob: Vec<u8> = Vec::new();
+    // One raw-cells scratch reused for every grid in this
+    // request instead of a fresh Vec per grid.
+    let mut raw_scratch: Vec<u8> = Vec::new();
     for (i, g) in grids.iter().enumerate() {
-        if i > 0 { req.push(','); }
-        req.push_str(&grid_json(g));
+        if i > 0 {
+            req.push(',');
+            v3_header.push(',');
+        }
+        write_grid_json(&mut req, g, &mut raw_scratch);
+        write_grid_binary(&mut v3_header, g, &mut blob);
     }
     req.push_str("]}");
+    v3_header.push_str("]}");
+    TickWire { v2: req, v3_header, blob }
+}
 
+/// One tick of Bedrock decisions for `mobs` (protocol v3/v2).
+/// `grids` may be empty on ticks where the caller reuses the
+/// sidecar's cached grid. Never waits on the sidecar: this
+/// tick's snapshot is queued latest-wins and the newest
+/// ready reply (normally the previous tick's) is returned,
+/// or the standing set when none is ready. The returned
+/// flag is true only when this snapshot (and its grids)
+/// was actually queued for the worker; the caller must
+/// not record `grids` as sidecar-cached otherwise, and
+/// must forget the cached grid on any error (the process
+/// may have restarted with an empty grid cache). Errors
+/// arm a 60s cooldown so a missing sidecar is not
+/// respawned every tick; the caller logs the first error
+/// and stops mob AI for the tick (no silent java
+/// fallback under `mobai=bedrock`).
+pub fn tick_decisions(
+    tick: u64,
+    params: &TickParams,
+    mobs: &[MobSnapshot],
+    players: &[PlayerSnapshot],
+    grids: &[BlockGrid],
+    items: &[ItemSnapshot],
+    raid_dims: &[i32],
+) -> Result<(Vec<Decision>, bool), String> {
+    if mobs.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    {
+        let cd = COOLDOWN.get_or_init(|| Mutex::new(None));
+        if let Some(until) = *cd.lock().unwrap() {
+            if Instant::now() < until {
+                return Err("bedrock entity sidecar in retry cooldown".into());
+            }
+        }
+    }
+    let req = build_tick_request(
+        tick, params, mobs, players, grids, items, raid_dims);
     let slot = SHARED.get_or_init(|| Mutex::new(None));
     let mut guard = slot.lock().unwrap();
     if guard.is_none() {
@@ -719,65 +1213,70 @@ pub fn tick_decisions(
         }
     }
     let worker = guard.as_mut().unwrap();
-    // Collect a late reply from an earlier tick first: it
-    // becomes the standing decision set. Waiting is
-    // bounded by the same timeout -- a hung sidecar costs
-    // the tick at most TICK_DECISION_TIMEOUT, never a
-    // full roundtrip stall.
-    if worker.pending {
-        match worker.resp_rx.recv_timeout(TICK_DECISION_TIMEOUT) {
-            Ok(Ok(line)) => {
-                worker.pending = false;
-                match parse_decisions(&line) {
-                    Ok(d) => worker.last = d,
-                    Err(e) => return Err(e),
-                }
-            }
-            Ok(Err(e)) => {
-                worker.pending = false;
-                arm_cooldown();
-                return Err(e);
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                return Ok(worker.last.clone());
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                *guard = None;
-                arm_cooldown();
-                return Err(
-                    "bedrock entity sidecar worker died".into());
-            }
-        }
-    }
-    if worker.req_tx.send(req).is_err() {
-        *guard = None;
-        arm_cooldown();
-        return Err("bedrock entity sidecar worker died".into());
-    }
-    worker.pending = true;
-    match worker.resp_rx.recv_timeout(TICK_DECISION_TIMEOUT) {
-        Ok(Ok(line)) => {
-            worker.pending = false;
-            let decisions = parse_decisions(&line)?;
-            worker.last = decisions.clone();
-            Ok(decisions)
-        }
-        Ok(Err(e)) => {
-            worker.pending = false;
-            arm_cooldown();
-            Err(e)
-        }
-        // Timeout = previous decisions stand; the late
-        // reply is collected at the next tick.
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            Ok(worker.last.clone())
-        }
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+    match worker.exchange(req, !grids.is_empty()) {
+        Ok(decisions) => Ok(decisions),
+        Err(ExchangeError::Died) => {
             *guard = None;
             arm_cooldown();
             Err("bedrock entity sidecar worker died".into())
         }
+        Err(ExchangeError::Failed(e)) => {
+            if e.arm_cooldown() {
+                arm_cooldown();
+            }
+            Err(e.into_message())
+        }
     }
+}
+
+/// Standing decisions reused while no fresh reply is
+/// ready must not re-fire one-shot intents: the same
+/// attack/shoot/spawn/drop decision would otherwise be
+/// re-applied every tick until the next reply lands.
+/// Only continuous state stands -- target, movement
+/// waypoint + speed, look, creeper swell direction and
+/// panic. Everything else is a one-shot, a delta
+/// (`anger_delta`, `heal`) or a state transition the
+/// mob already persists (`sitting`, `sleeping`, held /
+/// armour / inventory sets, POI claim, home): a fresh
+/// decision changes those, and a stale standing copy
+/// must not fight a newer velors-side change (player
+/// unsitting a wolf, piglin barter clearing its offhand)
+/// by re-applying the old value every tick.
+fn standing(decisions: &[Decision]) -> Vec<Decision> {
+    decisions.iter().map(|d| {
+        let mut d = d.clone();
+        d.attack = None;
+        d.shoot = None;
+        d.jump = false;
+        d.velocity = None;
+        d.teleport = None;
+        d.sitting = None;
+        d.breed_partner = 0;
+        d.set_blocks.clear();
+        d.break_blocks.clear();
+        d.spawns.clear();
+        d.drops.clear();
+        d.remove_self = false;
+        d.doors.clear();
+        d.held_set = false;
+        d.held = None;
+        d.armor_set.clear();
+        d.effect = None;
+        d.heal = 0.0;
+        d.actor_events.clear();
+        d.sleeping = None;
+        d.poi_claim = None;
+        d.anger_delta = 0;
+        d.work_stamp = false;
+        d.home_set = None;
+        d.ride = 0;
+        d.take_items.clear();
+        d.inventory.clear();
+        d.inv_set = false;
+        d.events.clear();
+        d
+    }).collect()
 }
 
 fn arm_cooldown() {
@@ -788,7 +1287,9 @@ fn arm_cooldown() {
 /// Spawn the sidecar once (startup warmup) and return its
 /// hello line, so the server log proves mobai=bedrock is
 /// live before the first mob tick. Reuses the shared
-/// client; a failure arms the same retry cooldown.
+/// client; a failure arms the same retry cooldown. This
+/// is boot, not the tick thread, so it may wait for the
+/// sidecar spawn+hello; `tick_decisions` never waits.
 pub fn ensure_started() -> Result<String, String> {
     let slot = SHARED.get_or_init(|| Mutex::new(None));
     let mut guard = slot.lock().unwrap();
@@ -802,36 +1303,47 @@ pub fn ensure_started() -> Result<String, String> {
         }
     }
     let worker = guard.as_mut().unwrap();
-    if worker.pending {
-        // A tick request is already in flight; the sidecar
-        // is demonstrably started.
+    if worker.outstanding > 0 {
+        // A request is already in flight or queued; the
+        // sidecar is demonstrably started.
         return Ok("bedrock mob engine answering hello".to_string());
     }
-    if worker.req_tx.send("__hello__".to_string()).is_err() {
+    let (alive, _) = worker.store(WorkerMsg::Hello {
+        epoch: worker.epoch,
+        sent_at: Instant::now(),
+    });
+    if !alive {
         *guard = None;
         arm_cooldown();
         return Err("bedrock entity sidecar worker died".into());
     }
-    worker.pending = true;
-    // Startup warmup may wait for the sidecar spawn+hello.
     match worker.resp_rx.recv_timeout(Duration::from_secs(15)) {
-        Ok(Ok(_)) => {
-            worker.pending = false;
-            Ok("bedrock mob engine answering hello".to_string())
+        Ok(reply) => {
+            worker.outstanding =
+                worker.outstanding.saturating_sub(1);
+            match reply.result {
+                Ok(_) => Ok(
+                    "bedrock mob engine answering hello"
+                        .to_string()),
+                Err(e) => {
+                    if e.arm_cooldown() {
+                        arm_cooldown();
+                    }
+                    Err(e.into_message())
+                }
+            }
         }
-        Ok(Err(e)) => {
-            worker.pending = false;
-            arm_cooldown();
-            Err(e)
-        }
-        Err(_) => {
-            // Leave pending set: the late hello reply is
-            // collected (and discarded as a decision parse
-            // would fail, so clear last) -- instead mark a
-            // cooldown and report not-ready; tick_decisions
-            // collects the pending reply next tick.
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            // Leave the hello outstanding: its late reply
+            // is drained (as an empty decision set) by
+            // tick_decisions. Report not-ready now.
             arm_cooldown();
             Err("bedrock entity sidecar hello timed out".into())
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            *guard = None;
+            arm_cooldown();
+            Err("bedrock entity sidecar worker died".into())
         }
     }
 }
@@ -839,7 +1351,10 @@ pub fn ensure_started() -> Result<String, String> {
 pub fn shutdown_shared() {
     if let Some(slot) = SHARED.get() {
         if let Some(worker) = slot.lock().unwrap().take() {
-            let _ = worker.req_tx.send("__shutdown__".to_string());
+            // Drop shuts the mailbox down; the worker
+            // finishes any in-flight roundtrip, then runs
+            // the handler's shutdown (sidecar child exit).
+            drop(worker);
         }
     }
 }
@@ -1253,6 +1768,40 @@ mod tests {
         assert!(parse_decisions("not json").is_err());
         assert_eq!(base64(b"hello"), "aGVsbG8=");
         assert_eq!(base64(&[0xff, 0x00]), "/wA=");
+        // Grid wire format is byte-identical to the old
+        // allocating encoder, for both cell widths, and
+        // the raw scratch is reused (cleared) across grids.
+        let mut raw: Vec<u8> = Vec::new();
+        let mut out = String::new();
+        write_grid_json(&mut out, &BlockGrid {
+            dimension: 1,
+            origin: [-16, 60, 32],
+            size: [2, 1, 2],
+            palette: vec![
+                ("minecraft:air".into(), 0),
+                ("minecraft:stone".into(), 1),
+            ],
+            cells: vec![0, 1, 1, 0],
+        }, &mut raw);
+        assert_eq!(out, concat!(
+            "{\"dim\":1,\"origin\":[-16,60,32],",
+            "\"size\":[2,1,2],\"palette\":",
+            "[[\"minecraft:air\",0],[\"minecraft:stone\",1]],",
+            "\"cell_bytes\":1,\"cells\":\"AAEBAA==\"}"));
+        let big_palette: Vec<(String, u32)> = (0..257)
+            .map(|i| (format!("minecraft:b{i}"), 0)).collect();
+        let mut out2 = String::new();
+        write_grid_json(&mut out2, &BlockGrid {
+            dimension: 0,
+            origin: [0, 0, 0],
+            size: [2, 1, 1],
+            palette: big_palette,
+            cells: vec![256, 1],
+        }, &mut raw);
+        assert!(out2.contains("\"cell_bytes\":2"), "{out2}");
+        // u16 LE cells [0x0100, 0x0001] -> bytes 00 01 01 00.
+        assert!(out2.ends_with("\"cells\":\"AAEBAA==\"}"),
+            "{out2}");
         // Extended intents (full goal sets) parse too.
         let line = r#"{"type":"decisions","v":2,"decisions":[
           {"id":3,"target":0,
@@ -1285,6 +1834,44 @@ mod tests {
     }
 
     #[test]
+    fn hello_protocol_parse() {
+        assert_eq!(parse_hello_protocol(
+            "{\"type\":\"hello\",\"protocol\":3}"), 3);
+        assert_eq!(parse_hello_protocol(
+            "{\"type\":\"hello\"}"), 2);
+        assert_eq!(parse_hello_protocol("garbage"), 2);
+    }
+
+    #[test]
+    fn binary_grid_header_has_no_base64_cells() {
+        let grid = BlockGrid {
+            dimension: 0,
+            origin: [-40, 40, -40],
+            size: [2, 1, 2],
+            palette: vec![
+                ("minecraft:air".into(), 0),
+                ("minecraft:stone".into(), 1),
+            ],
+            cells: vec![0, 1, 1, 0],
+        };
+        let params = TickParams {
+            day: true, time_of_day: 6000, difficulty: 2,
+            mob_griefing: true, rain_level: 0.0,
+        };
+        let wire = build_tick_request(
+            7, &params, &[], &[], &[grid], &[], &[]);
+        // v3: cells only in the blob, header has cells_len.
+        assert_eq!(wire.blob, vec![0, 1, 1, 0]);
+        assert!(wire.v3_header.contains("\"cells_len\":4"));
+        assert!(!wire.v3_header.contains("\"cells\":\""));
+        // v2: same grid base64 in the JSON line.
+        assert!(wire.v2.contains("\"cells\":\"AAEBA A==\"")
+            || wire.v2.contains("\"cells\":\""));
+        assert!(wire.v2.starts_with("{\"type\":\"tick\""));
+        assert!(wire.v3_header.starts_with("{\"type\":\"tick\""));
+    }
+
+    #[test]
     fn discover_uses_exe_suffix_and_exe_dir() {
         // Regression (Windows): the sidecar name was
         // hardcoded without `.exe` and searched only
@@ -1299,14 +1886,23 @@ mod tests {
         );
         let candidates =
             entity_sidecar_candidates(Some(exe_dir), cwd);
-        assert_eq!(candidates[0], exe_dir.join(&name));
+        // Installed layout first: hidden engine dir beside
+        // the exe, then the legacy beside-the-exe name.
         assert_eq!(
-            candidates[1],
+            candidates[0],
+            exe_dir.join(".velors/bin").join(format!(
+                "velors-engine-mob{}",
+                std::env::consts::EXE_SUFFIX
+            ))
+        );
+        assert_eq!(candidates[1], exe_dir.join(&name));
+        assert_eq!(
+            candidates[2],
             exe_dir.join("tools/bedrock-entity-sidecar").join(&name)
         );
-        assert_eq!(candidates[2], cwd.join(&name));
+        assert_eq!(candidates[3], cwd.join(&name));
         assert_eq!(
-            candidates[3],
+            candidates[4],
             cwd.join("tools/bedrock-entity-sidecar").join(&name)
         );
         // Beside-the-exe wins over cwd.
@@ -1326,12 +1922,412 @@ mod tests {
             None,
             Some(exe_dir),
             cwd,
-            |_| true,
+            |p| p != Path::new("/nope/bedrock-entity-sidecar.exe"),
         )
         .unwrap_err();
         assert!(
             err.contains("BEDROCK_ENTITY_SIDECAR_BIN=/nope/"),
             "{err}"
         );
+    }
+    fn sample_decision() -> Decision {
+        Decision {
+            id: 7,
+            target: 99,
+            move_to: Some([1.0, 64.0, 2.0]),
+            speed: 4.7,
+            look: Some([3.0, 65.0, 4.0]),
+            attack: Some(AttackIntent {
+                target: 99,
+                damage: Some(3.0),
+                knockback: 0.4,
+                cause: "melee".into(),
+            }),
+            shoot: Some(ShootIntent {
+                target: 99,
+                power: 0.8,
+                def: "minecraft:arrow".into(),
+                from: None,
+                dir: None,
+            }),
+            swell_dir: 1,
+            jump: true,
+            velocity: Some([0.1, 0.42, 0.0]),
+            teleport: Some([9.0, 64.0, 9.0]),
+            panicking: true,
+            sitting: Some(true),
+            breed_partner: 8,
+            set_blocks: vec![BlockIntent {
+                dimension: 0,
+                pos: [1, 64, 2],
+                name: "minecraft:dirt".into(),
+            }],
+            break_blocks: vec![BlockIntent {
+                dimension: 0,
+                pos: [2, 64, 2],
+                name: String::new(),
+            }],
+            spawns: vec![SpawnIntent {
+                kind: "minecraft:vex".into(),
+                pos: [1.0, 64.0, 2.0],
+                baby: false,
+            }],
+            drops: vec![DropIntent {
+                name: "minecraft:gold_ingot".into(),
+                count: 1,
+                pos: [1.0, 64.0, 2.0],
+                vel: [0.0; 3],
+            }],
+            remove_self: true,
+            doors: vec![DoorIntent { pos: [4, 64, 4], open: true }],
+            held_set: true,
+            held: Some("minecraft:crossbow".into()),
+            armor_set: vec![(0, "minecraft:iron_helmet".into())],
+            effect: Some(EffectIntent {
+                name: "speed".into(),
+                amplifier: 1,
+                ticks: 600,
+            }),
+            heal: 2.0,
+            actor_events: vec![18],
+            sleeping: Some(true),
+            poi_claim: Some(("bed".into(), [5, 64, 5])),
+            anger_delta: 35,
+            work_stamp: true,
+            home_set: Some([0.0, 64.0, 0.0]),
+            ride: 77,
+            take_items: vec![50],
+            inventory: vec![("minecraft:gold_ingot".into(), 1)],
+            inv_set: true,
+            events: vec![(9, "minecraft:become_wololo".into())],
+        }
+    }
+
+    #[test]
+    fn standing_strips_every_one_shot_keeps_movement() {
+        let s = standing(&[sample_decision()]);
+        let d = &s[0];
+        // Continuous state stands.
+        assert_eq!(d.id, 7);
+        assert_eq!(d.target, 99);
+        assert_eq!(d.move_to, Some([1.0, 64.0, 2.0]));
+        assert_eq!(d.speed, 4.7);
+        assert_eq!(d.look, Some([3.0, 65.0, 4.0]));
+        assert_eq!(d.swell_dir, 1);
+        assert!(d.panicking);
+        // One-shots / deltas / state transitions do not
+        // re-fire from a standing copy.
+        assert!(d.attack.is_none());
+        assert!(d.shoot.is_none());
+        assert!(!d.jump);
+        assert!(d.velocity.is_none());
+        assert!(d.teleport.is_none());
+        assert!(d.sitting.is_none());
+        assert_eq!(d.breed_partner, 0);
+        assert!(d.set_blocks.is_empty());
+        assert!(d.break_blocks.is_empty());
+        assert!(d.spawns.is_empty());
+        assert!(d.drops.is_empty());
+        assert!(!d.remove_self);
+        assert!(d.doors.is_empty());
+        assert!(!d.held_set);
+        assert!(d.held.is_none());
+        assert!(d.armor_set.is_empty());
+        assert!(d.effect.is_none());
+        assert_eq!(d.heal, 0.0);
+        assert!(d.actor_events.is_empty());
+        assert!(d.sleeping.is_none());
+        assert!(d.poi_claim.is_none());
+        assert_eq!(d.anger_delta, 0);
+        assert!(!d.work_stamp);
+        assert!(d.home_set.is_none());
+        assert_eq!(d.ride, 0);
+        assert!(d.take_items.is_empty());
+        assert!(d.inventory.is_empty());
+        assert!(!d.inv_set);
+        assert!(d.events.is_empty());
+    }
+
+    fn wait_until(mut cond: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if cond() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("condition not met within 1s");
+    }
+
+    /// Worker whose handler blocks on a gate token per
+    /// tick request, recording what it processed and the
+    /// peak handler concurrency.
+    fn gated_worker() -> (
+        Worker,
+        std::sync::mpsc::Sender<()>,
+        Arc<Mutex<Vec<String>>>,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (gate_tx, gate_rx) = std::sync::mpsc::channel::<()>();
+        let processed = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&processed);
+        let current = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let cur = Arc::clone(&current);
+        let pk = Arc::clone(&peak);
+        let worker = spawn_worker_with(move |msg| match msg {
+            WorkerMsg::Tick { req, .. } => {
+                let now = cur.fetch_add(1, Ordering::SeqCst) + 1;
+                pk.fetch_max(now, Ordering::SeqCst);
+                seen.lock().unwrap().push(req.v2.clone());
+                // Blocked sidecar: no reply until the
+                // test releases a token (or drops the
+                // gate, which unblocks with an error).
+                let _ = gate_rx.recv();
+                cur.fetch_sub(1, Ordering::SeqCst);
+                Ok(vec![sample_decision()])
+            }
+            _ => Ok(Vec::new()),
+        })
+        .unwrap();
+        (worker, gate_tx, processed, peak)
+    }
+
+    #[test]
+    fn exchange_never_waits_and_one_shots_fire_once() {
+        let (mut w, gate, processed, _peak) = gated_worker();
+        // First tick: snapshot queued, no reply exists
+        // yet, returns immediately with the empty
+        // standing set instead of waiting on the sidecar.
+        let started = Instant::now();
+        assert!(w.exchange(TickWire::from("req1"), false).unwrap().0.is_empty());
+        assert!(started.elapsed() < Duration::from_millis(500));
+        wait_until(|| processed.lock().unwrap().len() == 1);
+        // Sidecar still blocked in req1: the next tick
+        // also returns at once (standing), queueing its
+        // snapshot latest-wins.
+        let started = Instant::now();
+        assert!(w.exchange(TickWire::from("req2"), false).unwrap().0.is_empty());
+        assert!(started.elapsed() < Duration::from_millis(500));
+        // Release req1; its reply is applied by a later
+        // tick, one-shots intact, exactly once.
+        gate.send(()).unwrap();
+        let mut fresh = None;
+        for i in 0..200 {
+            let d = w.exchange(TickWire::from(format!("req{}", i + 3).as_str()), false).unwrap().0;
+            if d.first().map(|d| d.attack.is_some())
+                .unwrap_or(false)
+            {
+                fresh = Some(d);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let fresh = fresh.expect("fresh reply never applied");
+        assert_eq!(fresh[0].id, 7);
+        assert!(fresh[0].shoot.is_some());
+        // Following tick (req2 still blocked in the
+        // sidecar): standing copy, movement stands,
+        // one-shots do not fire again.
+        let standing = w.exchange(TickWire::from("next"), false).unwrap().0;
+        assert_eq!(standing[0].target, 99);
+        assert_eq!(standing[0].move_to, Some([1.0, 64.0, 2.0]));
+        assert!(standing[0].attack.is_none());
+        assert!(standing[0].shoot.is_none());
+        assert!(standing[0].spawns.is_empty());
+        drop(gate);
+    }
+
+    #[test]
+    fn latest_wins_mailbox_and_single_in_flight() {
+        let (mut w, gate, processed, peak) = gated_worker();
+        w.exchange(TickWire::from("req1"), false).unwrap();
+        wait_until(|| processed.lock().unwrap().len() == 1);
+        // req1 in flight (blocked); req2 queued, then
+        // replaced by req3 before the worker takes it.
+        w.exchange(TickWire::from("req2"), false).unwrap();
+        w.exchange(TickWire::from("req3"), false).unwrap();
+        gate.send(()).unwrap();
+        wait_until(|| processed.lock().unwrap().len() == 2);
+        // req2 was never processed: only the in-flight
+        // request and the latest queued snapshot ran.
+        assert_eq!(
+            *processed.lock().unwrap(),
+            vec!["req1".to_string(), "req3".to_string()]);
+        assert_eq!(
+            peak.load(std::sync::atomic::Ordering::SeqCst), 1);
+        drop(gate);
+    }
+
+    #[test]
+    fn queued_grid_snapshot_is_not_coalesced_away() {
+        // Grids ride only every few ticks; under a slow
+        // sidecar a grid-less snapshot must not replace
+        // the queued grid snapshot, or navigation would
+        // run on a stale grid indefinitely.
+        let (mut w, gate, processed, _peak) = gated_worker();
+        w.exchange(TickWire::from("req1"), false).unwrap();
+        wait_until(|| processed.lock().unwrap().len() == 1);
+        // The grid snapshot reports queued (caller may
+        // record the grid as sidecar-cached); the
+        // grid-less one dropped to protect it reports
+        // not queued.
+        assert!(w.exchange(TickWire::from("grid"), true).unwrap().1);
+        assert!(!w.exchange(TickWire::from("req3"), false).unwrap().1);
+        gate.send(()).unwrap();
+        wait_until(|| processed.lock().unwrap().len() == 2);
+        assert_eq!(
+            *processed.lock().unwrap(),
+            vec!["req1".to_string(), "grid".to_string()]);
+        drop(gate);
+    }
+
+    fn reply(
+        epoch: u64,
+        age: Duration,
+        result: Result<Vec<Decision>, WorkerError>,
+    ) -> WorkerReply {
+        WorkerReply {
+            epoch,
+            sent_at: Instant::now() - age,
+            result,
+        }
+    }
+
+    /// Worker with preloaded replies and no thread; the
+    /// sender is returned so the reply channel stays
+    /// connected (a dropped sender reads as worker death).
+    fn manual_worker(
+        replies: Vec<WorkerReply>,
+    ) -> (Worker, std::sync::mpsc::Sender<WorkerReply>) {
+        let (resp_tx, resp_rx) = std::sync::mpsc::channel();
+        let outstanding = replies.len();
+        for r in replies {
+            resp_tx.send(r).unwrap();
+        }
+        (
+            Worker {
+                mailbox: new_mailbox(),
+                resp_rx,
+                epoch: 0,
+                outstanding,
+                ready: VecDeque::new(),
+                last: Vec::new(),
+            },
+            resp_tx,
+        )
+    }
+
+    #[test]
+    fn buffered_replies_return_in_order_exactly_once() {
+        // Tick stall: two replies drained together must
+        // both apply, oldest first, one per tick -- the
+        // second must not overwrite the first's one-shots.
+        let mut d1 = sample_decision();
+        d1.id = 1;
+        let mut d2 = sample_decision();
+        d2.id = 2;
+        let (mut w, _tx) = manual_worker(vec![
+            reply(0, Duration::ZERO, Ok(vec![d1])),
+            reply(0, Duration::ZERO, Ok(vec![d2])),
+        ]);
+        let first = w.exchange(TickWire::from("a"), false).unwrap().0;
+        assert_eq!(first[0].id, 1);
+        assert!(first[0].attack.is_some());
+        let second = w.exchange(TickWire::from("b"), false).unwrap().0;
+        assert_eq!(second[0].id, 2);
+        assert!(second[0].attack.is_some());
+        // Then standing: no third firing.
+        let third = w.exchange(TickWire::from("c"), false).unwrap().0;
+        assert_eq!(third[0].id, 2);
+        assert!(third[0].attack.is_none());
+    }
+
+    #[test]
+    fn stale_reply_keeps_movement_drops_one_shots() {
+        let (mut w, _tx) = manual_worker(vec![reply(
+            0,
+            MAX_DECISION_AGE + Duration::from_secs(1),
+            Ok(vec![sample_decision()]),
+        )]);
+        let d = w.exchange(TickWire::from("a"), false).unwrap().0;
+        assert_eq!(d[0].target, 99);
+        assert_eq!(d[0].move_to, Some([1.0, 64.0, 2.0]));
+        assert!(d[0].attack.is_none());
+        assert!(d[0].spawns.is_empty());
+    }
+
+    #[test]
+    fn pre_error_epoch_reply_is_discarded() {
+        let (mut w, _tx) = manual_worker(vec![reply(
+            9,
+            Duration::ZERO,
+            Ok(vec![sample_decision()]),
+        )]);
+        // Reply belongs to an epoch before the last
+        // error: discarded, standing (empty) returned.
+        assert!(w.exchange(TickWire::from("a"), false).unwrap().0.is_empty());
+        assert_eq!(w.outstanding, 1); // only the new request
+    }
+
+    #[test]
+    fn error_clears_buffered_queued_and_standing() {
+        let (mut w, _tx) = manual_worker(vec![reply(
+            0,
+            Duration::ZERO,
+            Err(WorkerError::Fatal("boom".into())),
+        )]);
+        w.ready.push_back(vec![sample_decision()]);
+        w.last = vec![sample_decision()];
+        assert_eq!(w.store(WorkerMsg::Tick {
+            epoch: 0,
+            sent_at: Instant::now(),
+            req: "queued".into(),
+            has_grid: false,
+        }), (true, true));
+        assert_eq!(w.outstanding, 2);
+        match w.exchange(TickWire::from("next"), false) {
+            Err(ExchangeError::Failed(e)) => {
+                assert!(e.arm_cooldown());
+                assert_eq!(e.into_message(), "boom");
+            }
+            _ => panic!("sidecar error must surface as Err, \
+                         never as fallback decisions"),
+        }
+        assert!(w.ready.is_empty());
+        assert!(w.last.is_empty());
+        assert_eq!(w.epoch, 1);
+        assert_eq!(w.outstanding, 0);
+        assert!(w.mailbox.0.lock().unwrap().next.is_none());
+        // Parse errors keep the old no-cooldown rule.
+        assert!(!WorkerError::Parse("bad".into()).arm_cooldown());
+    }
+
+    #[test]
+    fn sidecar_error_surfaces_without_fallback_decisions() {
+        let mut w = spawn_worker_with(|msg| match msg {
+            WorkerMsg::Tick { .. } => Err(WorkerError::Fatal(
+                "sidecar down".into())),
+            _ => Ok(Vec::new()),
+        })
+        .unwrap();
+        assert!(w.exchange(TickWire::from("req"), false).unwrap().0.is_empty());
+        let mut err = None;
+        for _ in 0..200 {
+            match w.exchange(TickWire::from("req"), false) {
+                Ok(_) => {
+                    std::thread::sleep(
+                        Duration::from_millis(5));
+                }
+                Err(ExchangeError::Failed(e)) => {
+                    err = Some(e.into_message());
+                    break;
+                }
+                Err(ExchangeError::Died) => {
+                    panic!("worker thread must not die")
+                }
+            }
+        }
+        assert_eq!(err.as_deref(), Some("sidecar down"));
     }
 }

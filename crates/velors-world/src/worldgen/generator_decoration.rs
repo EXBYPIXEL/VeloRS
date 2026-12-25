@@ -271,24 +271,46 @@ impl Decoration {
         if let Some(structures) = &data.structures {
             bindings = bindings.with_structures(structures.clone());
         }
-        if let Some(blocks) = &resources.blocks {
+        // Exported block tables when present; otherwise the tables
+        // derived from the prepared behaviours at load. Either way
+        // state providers bind — never silently unbound.
+        let bound = resources
+            .blocks
+            .as_ref()
+            .map(|blocks| {
+                (
+                    &blocks.properties,
+                    &blocks.double_plants,
+                    &blocks.mossy_carpets,
+                )
+            })
+            .or_else(|| {
+                resources.derived.as_ref().map(|derived| {
+                    (
+                        &derived.properties,
+                        &derived.double_plants,
+                        &derived.mossy_carpets,
+                    )
+                })
+            });
+        if let Some((properties, double_plants, mossy_carpets)) = bound {
             bindings = bindings
-                .with_block_properties(&blocks.properties)?
+                .with_block_properties(properties)?
                 .with_state_providers(
                     StateProviderBindings::new(
                         registry,
                         data.integers().clone(),
                         &data.block_tags,
                     )?
-                    .with_block_properties(&blocks.properties)?
+                    .with_block_properties(properties)?
                     .with_fluid_tags(&resources.fluid_tags)?
                     .with_biomes(biomes),
                     StateProviderCatalog::from_resources(&resources.state_providers)?,
                     BlockPlacementBindings::new(
                         registry,
-                        &blocks.properties,
-                        &blocks.double_plants,
-                        &blocks.mossy_carpets,
+                        properties,
+                        double_plants,
+                        mossy_carpets,
                     )?,
                 )?;
         }
@@ -1363,6 +1385,12 @@ impl PlacementContext for World<'_> {
         state: BlockStateId,
         position: [i32; 3],
     ) -> Result<bool, PlacementQueryError> {
+        if let (None, Some(behaviours)) = (self.blocks, self.behaviours) {
+            return Ok(behaviours.has_flag(
+                state,
+                crate::level::data::state_flags::COLLISION_EMPTY,
+            ));
+        }
         let collision = &self.blocks()?.collision;
         collision
             .collision_shape(self, state, position)
@@ -1422,6 +1450,15 @@ impl PlacementContext for World<'_> {
         position: [i32; 3],
         direction: Direction,
     ) -> Result<bool, PlacementQueryError> {
+        if let (None, Some(behaviours)) = (self.blocks, self.behaviours) {
+            let n = direction.normal();
+            let neighbour = self.region.block_state([
+                position[0] + n[0],
+                position[1] + n[1],
+                position[2] + n[2],
+            ])?;
+            return Ok(behaviours.multiface_can_attach(neighbour, direction));
+        }
         let blocks = self.blocks()?;
         blocks
             .survival
@@ -1513,6 +1550,9 @@ impl PlacementContext for World<'_> {
         state: BlockStateId,
         position: [i32; 3],
     ) -> Result<bool, PlacementQueryError> {
+        if let (None, Some(behaviours)) = (self.blocks, self.behaviours) {
+            return Ok(behaviours.full_collision(state));
+        }
         let collision = &self.blocks()?.collision;
         let shape = collision
             .collision_shape(self, state, position)

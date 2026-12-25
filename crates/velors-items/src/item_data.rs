@@ -1447,7 +1447,7 @@ pub(crate) const OMINOUS_LAYERS_TABLE: [(&str, &str); 8] = [
     ("stripe_center", "gray"),
     ("border", "light_gray"),
     ("stripe_middle", "black"),
-    ("half_velorstal", "light_gray"),
+    ("half_horizontal", "light_gray"),
     ("circle", "light_gray"),
     ("border", "black"),
 ];
@@ -3440,7 +3440,7 @@ mod ominous_banner_tests {
                 ("stripe_center".to_string(), 7),
                 ("border".to_string(), 8),
                 ("stripe_middle".to_string(), 15),
-                ("half_velorstal".to_string(), 8),
+                ("half_horizontal".to_string(), 8),
                 ("circle".to_string(), 8),
                 ("border".to_string(), 15),
             ]

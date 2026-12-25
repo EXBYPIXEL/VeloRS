@@ -3727,6 +3727,44 @@ fn ensure_proto_capacity(
     Ok(())
 }
 
+/// Evict already-served centres (decorated, adapted and handed
+/// to the world, which persists them) farthest from `centre`
+/// first, never touching the current 3x3 `keep` region or any
+/// undecorated neighbour still holding feature writes. A
+/// served centre's proto is only needed if the world asks to
+/// regenerate that exact chunk, which the persisted world
+/// copy makes unnecessary; keeping every served proto forever
+/// made the cap a hard crash after ~512 chunks of exploration
+/// or warmup on an existing world.
+fn evict_served_protos<V>(
+    protos: &mut std::collections::HashMap<(i32, i32), V>,
+    served: &mut std::collections::HashSet<(i32, i32)>,
+    keep: &[(i32, i32); 9],
+    centre: (i32, i32),
+    need: usize,
+) -> usize {
+    if need == 0 {
+        return 0;
+    }
+    let mut candidates: Vec<(i64, (i32, i32))> = served
+        .iter()
+        .filter(|key| !keep.contains(key) && protos.contains_key(key))
+        .map(|key| {
+            let dx = i64::from(key.0 - centre.0);
+            let dz = i64::from(key.1 - centre.1);
+            (dx * dx + dz * dz, *key)
+        })
+        .collect();
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut evicted = 0;
+    for (_, key) in candidates.into_iter().take(need) {
+        protos.remove(&key);
+        served.remove(&key);
+        evicted += 1;
+    }
+    evicted
+}
+
 /// Error for a centre whose decorate already failed once with
 /// partial writes kept in the cached region: re-decorating
 /// would double-apply features, so the scheduler poisons the
@@ -3765,6 +3803,10 @@ struct WholesaleScheduler {
     /// Centres whose decorate failed with the centre still
     /// undecorated (partial writes in the cached region).
     poisoned: std::collections::HashSet<(i32, i32)>,
+    /// Centres already decorated, adapted and served to the
+    /// world; their protos are evictable under cap pressure
+    /// (`evict_served_protos`).
+    served: std::collections::HashSet<(i32, i32)>,
 }
 
 impl WholesaleScheduler {
@@ -3786,6 +3828,7 @@ impl WholesaleScheduler {
             proto_cap: validate_proto_cap(proto_cap)?,
             protos: Default::default(),
             poisoned: Default::default(),
+            served: Default::default(),
         })
     }
 
@@ -3820,6 +3863,17 @@ impl WholesaleScheduler {
         let keys = region_keys(cx, cz)?;
         let missing =
             keys.iter().filter(|key| !self.protos.contains_key(key)).count();
+        let over = (self.protos.len() + missing)
+            .saturating_sub(self.proto_cap);
+        if over > 0 {
+            evict_served_protos(
+                &mut self.protos,
+                &mut self.served,
+                &keys,
+                (cx, cz),
+                over,
+            );
+        }
         ensure_proto_capacity(
             self.protos.len(),
             missing,
@@ -3888,6 +3942,9 @@ impl WholesaleScheduler {
         let adapted =
             adapt_proto_chunk(&region[4], &self.mapping, self.seed);
         restore_region(&mut self.protos, &keys, region);
+        if adapted.is_ok() {
+            self.served.insert((cx, cz));
+        }
         adapted
     }
 }
@@ -3966,9 +4023,12 @@ fn load_wholesale(
     let geyser = load_geyser_mapping(bundle_dir)?;
     validate_geyser_mapping_len(&geyser, &owned_registry)?;
     let registry = leak_registry(owned_registry);
-    let data = velors_world::worldgen::generator::GeneratorData::load(
-        bundle_dir, registry,
-    )
+    let data =
+        velors_world::worldgen::generator::GeneratorData::load_with_resources(
+            bundle_dir,
+            resources_dir,
+            registry,
+        )
     .map_err(|e| e.to_string())?;
     // Fact 3 gate at load, not per chunk: every state in the
     // promoted registry and every biome the bundle can emit

@@ -3546,12 +3546,12 @@ fn stamp_nether_column(
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: nether block_column \
                      decode failed (block={block} \
                      origin={origin:?}): {err}; stamping \
                      nothing (further column decode errors \
-                     suppressed this process)");
+                     suppressed this process)"));
             });
         }
     }
@@ -3712,12 +3712,12 @@ fn stamp_nether_glowstone_cluster(
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: glowstone decode \
                      failed (origin={origin:?}): {err}; \
                      stamping nothing (further glowstone \
                      decode errors suppressed this \
-                     process)");
+                     process)"));
             });
         }
     }
@@ -3890,12 +3890,12 @@ fn stamp_nether_simple_block_read(
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: simple_block decode \
                      failed (block={block} \
                      origin={origin:?}): {err}; stamping \
                      nothing (further simple_block decode \
-                     errors suppressed this process)");
+                     errors suppressed this process)"));
             });
         }
     }
@@ -3972,11 +3972,11 @@ fn nether_fungus_tree(overlay: &mut Overlay, bounds: Bounds,
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: huge_fungus decode failed \
                      (kind={kind} origin=({x},{y},{z})): {err}; \
                      stamping nothing (further fungus decode \
-                     errors suppressed this process)");
+                     errors suppressed this process)"));
             });
         }
     }
@@ -4060,12 +4060,12 @@ fn weeping_vine_strand(overlay: &mut Overlay, bounds: Bounds,
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: weeping-vines preset \
                      decode failed (origin=({x}, {}, {z})): \
                      {err}; stamping nothing (further \
                      weeping preset errors suppressed this \
-                     process)", hat_y - 1);
+                     process)", hat_y - 1));
             });
             return;
         }
@@ -4098,12 +4098,12 @@ fn weeping_vine_strand(overlay: &mut Overlay, bounds: Bounds,
         static LOGGED: std::sync::Once =
             std::sync::Once::new();
         LOGGED.call_once(|| {
-            eprintln!(
+            crate::console::log(crate::console::Level::Warn, format!(
                 "velors: weeping-vines preset \
                  outcome malformed ({} cells, origin=({x}, \
                  {}, {z})); stamping nothing (further \
                  malformed outcomes suppressed this \
-                 process)", cells.len(), hat_y - 1);
+                 process)", cells.len(), hat_y - 1));
         });
         return;
     }
@@ -4158,12 +4158,12 @@ fn twisting_vine_column(overlay: &mut Overlay, bounds: Bounds,
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: twisting-vines preset \
                      decode failed (origin=({x}, {}, {z})): \
                      {err}; stamping nothing (further \
                      twisting preset errors suppressed this \
-                     process)", floor + 1);
+                     process)", floor + 1));
             });
             return;
         }
@@ -4175,12 +4175,12 @@ fn twisting_vine_column(overlay: &mut Overlay, bounds: Bounds,
         static LOGGED: std::sync::Once =
             std::sync::Once::new();
         LOGGED.call_once(|| {
-            eprintln!(
+            crate::console::log(crate::console::Level::Warn, format!(
                 "velors: twisting-vines preset \
                  outcome malformed ({} cells, origin=({x}, \
                  {}, {z})); stamping nothing (further \
                  malformed outcomes suppressed this \
-                 process)", cells.len(), floor + 1);
+                 process)", cells.len(), floor + 1));
         });
         return;
     }
@@ -4909,13 +4909,13 @@ fn stamp_nether_basalt_column_attempts(
                 static LOGGED: std::sync::Once =
                     std::sync::Once::new();
                 LOGGED.call_once(|| {
-                    eprintln!(
+                    crate::console::log(crate::console::Level::Warn, format!(
                         "velors: projected basalt \
                          columns decode/place failed \
                          (origin=({x}, {}, {z})): {err}; \
                          stamping nothing (further \
                          projected errors suppressed this \
-                         process)", floor + 1);
+                         process)", floor + 1));
                 });
             }
         }
@@ -5612,12 +5612,12 @@ fn chorus_tree(overlay: &mut Overlay, bounds: Bounds, gen: &Gen,
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: chorus decode failed \
                      (origin=({x}, {y}, {z})): {err}; \
                      stamping nothing (further chorus \
                      decode errors suppressed this \
-                     process)");
+                     process)"));
             });
         }
     }
@@ -6638,6 +6638,58 @@ fn dim_structure_origin_coord(region: i32, spacing: i32,
         .checked_add(8)
 }
 
+
+/// First four MT19937 outputs for `seed` (Bedrock's per-region
+/// random). Only the head of the twist is needed for structure
+/// placement picks, so this fills the state lazily like the
+/// reference implementation and twists four words.
+fn mt19937_first4(seed: u32) -> [u32; 4] {
+    const N: usize = 624;
+    const M: usize = 397;
+    let mut state = [0u32; N];
+    state[0] = seed;
+    for i in 1..=M + 3 {
+        let prev = state[i - 1];
+        state[i] = 1812433253u32
+            .wrapping_mul(prev ^ (prev >> 30))
+            .wrapping_add(i as u32);
+    }
+    let mut out = [0u32; 4];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let y = (state[i] & 0x8000_0000)
+            | (state[i + 1] & 0x7fff_ffff);
+        let mut v = state[i + M] ^ (y >> 1);
+        if y & 1 != 0 {
+            v ^= 0x9908_b0df;
+        }
+        let mut y = v;
+        y ^= y >> 11;
+        y ^= (y << 7) & 0x9d2c_5680;
+        y ^= (y << 15) & 0xefc6_0000;
+        y ^= y >> 18;
+        *slot = y;
+    }
+    out
+}
+
+/// Vanilla Bedrock end-city start chunk for placement region
+/// (`rx`, `rz`): triangular spread over spacing 20 /
+/// separation 11 chunks. Height/distance gates live in the
+/// caller (they need terrain).
+pub fn bedrock_end_city_chunk(seed: i64, rx: i32, rz: i32)
+    -> (i32, i32)
+{
+    let region_seed = (seed as u32)
+        .wrapping_add(10387313)
+        .wrapping_sub(245998635u32.wrapping_mul(rz as u32))
+        .wrapping_sub(1724254968u32.wrapping_mul(rx as u32));
+    let r = mt19937_first4(region_seed);
+    let n = 9u32; // spacing - separation
+    let x = ((r[0] % n + r[1] % n) / 2) as i32 + rx * 20;
+    let z = ((r[2] % n + r[3] % n) / 2) as i32 + rz * 20;
+    (x, z)
+}
+
 fn dimension_structure_origin_uncached(name: &str, region_x: i32,
                                        region_z: i32,
                                        seed: i64) -> Option<(i32, i32)> {
@@ -6688,22 +6740,25 @@ fn dimension_structure_origin_uncached(name: &str, region_x: i32,
         ));
     }
     if name == "end_city" {
-        let spacing = 20;
-        let mut rng = PyRandom::new(seed_mix(
-            seed,
-            &[SeedPart::Str("end_city"), SeedPart::Int(region_x as i64),
-              SeedPart::Int(region_z as i64)],
-        ));
-        let ox_offset = rng.randint(2, spacing - 12);
-        let oz_offset = rng.randint(2, spacing - 12);
-        let ox = dim_structure_origin_coord(
-            region_x, spacing, ox_offset)?;
-        let oz = dim_structure_origin_coord(
-            region_z, spacing, oz_offset)?;
-        if (ox as f64).hypot(oz as f64) < 1000.0 {
+        // Vanilla Bedrock placement (EndCityFeature): spacing
+        // 20 chunks, separation 11, triangular spread
+        // (IntN(9)+IntN(9))/2 per axis from the region MT
+        // seeded seed+salt-245998635*rz-1724254968*rx, salt
+        // 10387313; start chunk must be >64 chunks from the
+        // origin and on ground >=60. The old local placement
+        // (uniform offset 2..8, 1000-block gate, height >=62)
+        // disagreed with the bedrock engine, so /locate sent
+        // players where no city generated and cities were
+        // far rarer than vanilla.
+        let (cx, cz) = bedrock_end_city_chunk(seed, region_x, region_z);
+        if i64::from(cx) * i64::from(cx)
+            + i64::from(cz) * i64::from(cz) <= 64 * 64
+        {
             return None;
         }
-        if end_column(&gen, ox, oz).0 < 62 {
+        let ox = cx.checked_mul(16)?.checked_add(8)?;
+        let oz = cz.checked_mul(16)?.checked_add(8)?;
+        if end_column(&gen, ox, oz).0 < 60 {
             return None; // cities only on high outer islands
         }
         return Some((ox, oz));

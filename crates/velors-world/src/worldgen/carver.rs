@@ -156,7 +156,7 @@ impl CaveCarver {
                 "room_vertical_radius_multiplier",
             )?,
             velorstal_radius_multiplier: radius_provider(
-                "velorstal_radius_multiplier",
+                "horizontal_radius_multiplier",
             )?,
             vertical_radius_multiplier: radius_provider("vertical_radius_multiplier")?,
             start_vertical_radius_multiplier: optional(&object, "start_vertical_radius_multiplier")
@@ -377,7 +377,7 @@ mod tests {
             "y":{{"type":"minecraft:uniform","min_inclusive":{{"absolute":-56}},"max_inclusive":{{"absolute":180}}}},
             "thickness":{{"type":"minecraft:trapezoid","min":0.0,"max":3.0,"plateau":1.0}},
             "room_vertical_radius_multiplier":{{"type":"minecraft:uniform","min_inclusive":0.1,"max_exclusive":0.9}},
-            "velorstal_radius_multiplier":{velorstal},
+            "horizontal_radius_multiplier":{velorstal},
             "vertical_radius_multiplier":{{"type":"minecraft:uniform","min_inclusive":0.8,"max_exclusive":1.3}},
             "start_vertical_radius_multiplier":{start_vertical},
             "floor_level":{{"type":"minecraft:uniform","min_inclusive":-1.0,"max_exclusive":-0.4}}}}"#

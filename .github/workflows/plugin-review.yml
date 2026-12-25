@@ -1,0 +1,45 @@
+name: Plugin review
+on:
+  issues:
+    types: [opened, labeled]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  check:
+    if: contains(github.event.issue.labels.*.name, 'plugin-submission')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate manifest (no submitted code is executed)
+        id: validate
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          set +e
+          python3 .github/scripts/plugin_registry.py check > /tmp/result.txt 2>&1
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat /tmp/result.txt
+      - name: Comment automated check result
+        if: github.event.action == 'opened'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo "Automated plugin check:"; echo; echo '```'; cat /tmp/result.txt; echo '```';
+            echo; echo "Next: maintainer/agent review (safety, license, runs on velors).";
+            echo "Approval: repo owner adds the \`plugin-approved\` label and the plugin is listed on the hub."; } > /tmp/comment.md
+          gh issue comment "${{ github.event.issue.number }}" --body-file /tmp/comment.md
+      - name: List approved plugin on the hub
+        if: github.event.action == 'labeled' && github.event.label.name == 'plugin-approved' && github.event.sender.login == 'EXBYPIXEL' && steps.validate.outputs.code == '0'
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/plugin_registry.py approve
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add site/plugins/registry.json
+          git commit -m "update" || exit 0
+          git push
+          gh issue comment "${{ github.event.issue.number }}" --body "Approved and listed on the velors plugin hub: https://exbypixel.github.io/VeloRS/plugins/#hub"
+          gh issue close "${{ github.event.issue.number }}"
