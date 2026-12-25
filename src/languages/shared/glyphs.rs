@@ -1,0 +1,57 @@
+pub fn forms(ch: char) -> Option<[char; 4]> {
+    match ch {
+        '\u{0621}' => Some(['\u{fe80}', '\u{fe80}', '\u{fe80}', '\u{fe80}']),
+        '\u{0622}' => Some(['\u{fe81}', '\u{fe81}', '\u{fe82}', '\u{fe82}']),
+        '\u{0623}' => Some(['\u{fe83}', '\u{fe83}', '\u{fe84}', '\u{fe84}']),
+        '\u{0624}' => Some(['\u{fe85}', '\u{fe85}', '\u{fe86}', '\u{fe86}']),
+        '\u{0625}' => Some(['\u{fe87}', '\u{fe87}', '\u{fe88}', '\u{fe88}']),
+        '\u{0626}' => Some(['\u{fe89}', '\u{fe8b}', '\u{fe8c}', '\u{fe8a}']),
+        '\u{0627}' => Some(['\u{fe8d}', '\u{fe8d}', '\u{fe8e}', '\u{fe8e}']),
+        '\u{0628}' => Some(['\u{fe8f}', '\u{fe91}', '\u{fe92}', '\u{fe90}']),
+        '\u{0629}' => Some(['\u{fe93}', '\u{fe93}', '\u{fe94}', '\u{fe94}']),
+        '\u{062a}' => Some(['\u{fe95}', '\u{fe97}', '\u{fe98}', '\u{fe96}']),
+        '\u{062b}' => Some(['\u{fe99}', '\u{fe9b}', '\u{fe9c}', '\u{fe9a}']),
+        '\u{062c}' => Some(['\u{fe9d}', '\u{fe9f}', '\u{fea0}', '\u{fe9e}']),
+        '\u{062d}' => Some(['\u{fea1}', '\u{fea3}', '\u{fea4}', '\u{fea2}']),
+        '\u{062e}' => Some(['\u{fea5}', '\u{fea7}', '\u{fea8}', '\u{fea6}']),
+        '\u{062f}' => Some(['\u{fea9}', '\u{fea9}', '\u{feaa}', '\u{feaa}']),
+        '\u{0630}' => Some(['\u{feab}', '\u{feab}', '\u{feac}', '\u{feac}']),
+        '\u{0631}' => Some(['\u{fead}', '\u{fead}', '\u{feae}', '\u{feae}']),
+        '\u{0632}' => Some(['\u{feaf}', '\u{feaf}', '\u{feb0}', '\u{feb0}']),
+        '\u{0633}' => Some(['\u{feb1}', '\u{feb3}', '\u{feb4}', '\u{feb2}']),
+        '\u{0634}' => Some(['\u{feb5}', '\u{feb7}', '\u{feb8}', '\u{feb6}']),
+        '\u{0635}' => Some(['\u{feb9}', '\u{febb}', '\u{febc}', '\u{feba}']),
+        '\u{0636}' => Some(['\u{febd}', '\u{febf}', '\u{fec0}', '\u{febe}']),
+        '\u{0637}' => Some(['\u{fec1}', '\u{fec3}', '\u{fec4}', '\u{fec2}']),
+        '\u{0638}' => Some(['\u{fec5}', '\u{fec7}', '\u{fec8}', '\u{fec6}']),
+        '\u{0639}' => Some(['\u{fec9}', '\u{fecb}', '\u{fecc}', '\u{feca}']),
+        '\u{063a}' => Some(['\u{fecd}', '\u{fecf}', '\u{fed0}', '\u{fece}']),
+        '\u{0641}' => Some(['\u{fed1}', '\u{fed3}', '\u{fed4}', '\u{fed2}']),
+        '\u{0642}' => Some(['\u{fed5}', '\u{fed7}', '\u{fed8}', '\u{fed6}']),
+        '\u{0644}' => Some(['\u{fedd}', '\u{fedf}', '\u{fee0}', '\u{fede}']),
+        '\u{0645}' => Some(['\u{fee1}', '\u{fee3}', '\u{fee4}', '\u{fee2}']),
+        '\u{0646}' => Some(['\u{fee5}', '\u{fee7}', '\u{fee8}', '\u{fee6}']),
+        '\u{0647}' => Some(['\u{fee9}', '\u{feeb}', '\u{feec}', '\u{feea}']),
+        '\u{0648}' => Some(['\u{feed}', '\u{feed}', '\u{feee}', '\u{feee}']),
+        '\u{0649}' => Some(['\u{feef}', '\u{feef}', '\u{fef0}', '\u{fef0}']),
+        '\u{064a}' => Some(['\u{fef1}', '\u{fef3}', '\u{fef4}', '\u{fef2}']),
+        '\u{067e}' => Some(['\u{fb56}', '\u{fb58}', '\u{fb59}', '\u{fb57}']),
+        '\u{0686}' => Some(['\u{fb7a}', '\u{fb7c}', '\u{fb7d}', '\u{fb7b}']),
+        '\u{0698}' => Some(['\u{fb8a}', '\u{fb8a}', '\u{fb8b}', '\u{fb8b}']),
+        '\u{06a9}' => Some(['\u{fb8e}', '\u{fb90}', '\u{fb91}', '\u{fb8f}']),
+        '\u{06af}' => Some(['\u{fb92}', '\u{fb94}', '\u{fb95}', '\u{fb93}']),
+        '\u{06cc}' => Some(['\u{fbfc}', '\u{fbfe}', '\u{fbff}', '\u{fbfd}']),
+        _ => None,
+    }
+}
+
+pub fn lam_alef(next: char, connected: bool) -> Option<char> {
+    let (isolated, final_form) = match next {
+        '\u{0627}' => ('\u{fefb}', '\u{fefc}'),
+        '\u{0623}' => ('\u{fef7}', '\u{fef8}'),
+        '\u{0625}' => ('\u{fef9}', '\u{fefa}'),
+        '\u{0622}' => ('\u{fef5}', '\u{fef6}'),
+        _ => return None,
+    };
+    Some(if connected { final_form } else { isolated })
+}

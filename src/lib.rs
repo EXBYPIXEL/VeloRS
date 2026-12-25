@@ -242,6 +242,7 @@ pub mod bedrock_entity;
 pub mod velors_adapter;
 pub mod inventory;
 pub mod jigsaw;
+pub mod languages;
 pub mod live48;
 pub mod mob_ai;
 pub mod mob_hostile;

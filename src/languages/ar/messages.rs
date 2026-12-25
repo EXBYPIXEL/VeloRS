@@ -1,0 +1,9 @@
+pub const WELCOME: &str = "أهلاً بك في الخادم!";
+pub const PLAYER_JOINED: &str = "{player} انضم إلى اللعبة";
+pub const PLAYER_LEFT: &str = "{player} غادر اللعبة";
+pub const RESTARTING: &str = "جارٍ إعادة تشغيل الخادم";
+pub const MAINTENANCE: &str = "الخادم تحت الصيانة";
+pub const KICKED_BY_OPERATOR: &str = "تم طردك بواسطة المشرف";
+pub const BANNED: &str = "تم حظرك من هذا الخادم";
+pub const TIMEOUT: &str = "انتهت مهلة الاتصال";
+pub const SERVER_FULL: &str = "الخادم ممتلئ";
