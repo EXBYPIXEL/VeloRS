@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>velors Benchmark — Real TPS, Latency and Memory Numbers with Method</title>
+<meta name="description" content="velors benchmark results (2026-12-25): flat world 100 active players at 20 TPS on a 1.5-core box; full Bedrock world still CPU-bound around 10-25 players there. Full method, tables and limitations.">
+<meta name="keywords" content="Minecraft Bedrock server benchmark, velors TPS, Bedrock server performance, MCBE server CPU memory">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="velors contributors">
+<meta name="theme-color" content="#0a0d12">
+<link rel="canonical" href="https://velors.ir/benchmark/">
+<link rel="alternate" hreflang="en" href="https://velors.ir/benchmark/">
+<link rel="alternate" hreflang="x-default" href="https://velors.ir/benchmark/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="velors">
+<meta property="og:title" content="velors Benchmark — Real TPS, Latency and Memory Numbers with Method">
+<meta property="og:description" content="velors benchmark results (2026-12-25): flat world 100 active players at 20 TPS on a 1.5-core box; full Bedrock world still CPU-bound around 10-25 players there. Full method, tables and limitations.">
+<meta property="og:url" content="https://velors.ir/benchmark/">
+<meta property="og:image" content="https://velors.ir/assets/logo.png">
+<meta property="og:image:width" content="2048"><meta property="og:image:height" content="784">
+<meta property="og:image:alt" content="velors — Minecraft Bedrock server software in Rust">
+<meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="fa_IR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="velors Benchmark — Real TPS, Latency and Memory Numbers with Method">
+<meta name="twitter:description" content="velors benchmark results (2026-12-25): flat world 100 active players at 20 TPS on a 1.5-core box; full Bedrock world still CPU-bound around 10-25 players there. Full method, tables and limitations.">
+<meta name="twitter:image" content="https://velors.ir/assets/logo.png">
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link rel="apple-touch-icon" href="/assets/favicon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+<a class="brand" href="/"><img src="/assets/logo-512.png" alt="velors logo" width="512" height="196">velors</a>
+<nav class="main" aria-label="Main"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/" aria-current="page">Benchmark</a><a href="/compare/">Compare</a><a href="https://github.com/EXBYPIXEL/VeloRS" rel="noopener">GitHub</a><a href="/fa/" hreflang="fa" lang="fa">فارسی</a></nav>
+</div></header>
+
+<main class="page"><div class="wrap">
+<h1>velors benchmark — method, numbers, limitations</h1>
+<p class="lead">Real measurements from 2026-12-25, published with the method and the caveats. These are single 45-second stages on a small shared box — <strong>not a capacity claim</strong> and not a comparison against other server software.</p>
+
+<h2>Method</h2>
+<ul>
+<li>Local VM only, capped at <strong>1.5 CPU cores</strong>; the fake-player clients ran on the <strong>same box</strong> as the server, so they competed for the same CPU.</li>
+<li>Fresh world per configuration, seed 12345, view-distance 6, join stagger 150&nbsp;ms, 45-second hold, all players at the same spawn.</li>
+<li><strong>TPS</strong> measured from the client SetTime cadence (20 = full speed). <strong>RTT</strong> is the median chat-echo round trip in milliseconds. <strong>CPU%</strong> is percent of one core; <strong>RSS</strong> is server-tree memory in MB (medians).</li>
+<li>“Before → after” compares the same method before and after the 2026-12-25 optimization pass. Bedrock-world stages were repeated with fresh invocations because world age and run order moved the numbers a lot; both runs are shown.</li>
+</ul>
+
+<h2>Flat world, active players (moving)</h2>
+<div class="tblwrap"><table>
+<tr><th>Players</th><th>Joined</th><th>TPS before → after</th><th>Chat RTT ms before → after</th><th>CPU% before → after</th><th>RSS MB before → after</th></tr>
+<tr><td>25</td><td>25/25</td><td>15.5 → <strong>20.0</strong></td><td>4800 → <strong>49</strong></td><td>21 → 18</td><td>217 → 232</td></tr>
+<tr><td>50</td><td>50/50</td><td>7.4 → <strong>20.0</strong></td><td>11160 → <strong>50</strong></td><td>86 → 20</td><td>250 → 251</td></tr>
+<tr><td>100</td><td>100/100</td><td>3.4 → <strong>20.0</strong></td><td>5596 → <strong>50</strong></td><td>113 → 42</td><td>456 → 285</td></tr>
+</table></div>
+<p>The flat-world fan-out collapse is fixed at 25–100 active players on this box: full 20 TPS and ~50&nbsp;ms chat round trip, where chat previously took seconds.</p>
+
+<h2>Flat world, high pressure</h2>
+<div class="tblwrap"><table>
+<tr><th>Mode</th><th>Joined</th><th>TPS</th><th>Chat RTT ms</th><th>CPU%</th><th>RSS MB</th></tr>
+<tr><td>Idle 200</td><td>200/200</td><td>18.4 (before 18.8)</td><td>56 (before 73)</td><td>42 (before 39)</td><td>310 (before 207)</td></tr>
+<tr><td>Idle 300</td><td>300/300</td><td>13.7</td><td>207</td><td>46</td><td>376</td></tr>
+<tr><td>Active 200</td><td>199/200</td><td>8.3</td><td>1503</td><td>104</td><td>406</td></tr>
+</table></div>
+
+<h2>Bedrock world (generation + mob AI engines)</h2>
+<p>High run-to-run variance; both fresh-invocation runs are listed. This is the honest weak spot: on this 1.5-core box with clients co-located, a full Bedrock world is still CPU-bound around 10–25 players.</p>
+<div class="tblwrap"><table>
+<tr><th>Mode</th><th>TPS before → after (2 runs)</th><th>Chat RTT ms before → after</th><th>CPU% before → after</th><th>RSS MB before → after</th></tr>
+<tr><td>Idle 10</td><td>14.0 → 12.0 / 13.3</td><td>198 → 649 / 414</td><td>31 → 38 / 66</td><td>627 → 675 / 709</td></tr>
+<tr><td>Idle 25</td><td>6.9 → 4.3 / 7.9</td><td>4436 → 6177 / 3598</td><td>75 → 65 / 70</td><td>741 → 818 / 801</td></tr>
+<tr><td>Active 10</td><td>14.9 → 11.5 (aged world) / 17.9 (fresh)</td><td>3300 → 3873 / 646</td><td>43 → 41 / 50</td><td>743 → 928 / 794</td></tr>
+<tr><td>Active 25</td><td>7.0 → 6.5 (aged) / 12.2 (fresh)</td><td>12553 → 6984 / 9952</td><td>112 → 118 / 96</td><td>899 → 964 / 912</td></tr>
+</table></div>
+
+<h2>How to read these numbers</h2>
+<ul>
+<li><strong>Flat / game-mode worlds</strong> (minigames, lobbies, modes without generation or mob AI): 100 active players at full 20 TPS on 1.5 shared cores, clients included.</li>
+<li><strong>Full Bedrock survival world:</strong> fresh-world active play improved (active 10: TPS 14.9 → 17.9, chat 3300 → 646&nbsp;ms), idle did not clearly improve, and the ceiling on this small box is still roughly 10–25 players. A real VPS with dedicated cores and remote clients will behave differently — we do not extrapolate a player capacity from this test.</li>
+<li>Memory in the Bedrock world is dominated by the generation/mob engine sidecars (~630–960&nbsp;MB RSS in these stages); flat worlds stayed around 230–460&nbsp;MB.</li>
+<li>Single 45-second stages, one seed, everyone at one spawn. Treat this as a regression yardstick for our own optimization work, not a marketing number.</li>
+</ul>
+<p>Want to try it on your hardware? <a href="/download/">Download velors 0.8.5</a> and follow the <a href="/install/">install guide</a>. For context on other server software, see the <a href="/compare/">comparison page</a>.</p>
+</div></main>
+<footer class="site"><div class="wrap"><div class="cols"><div><p>velors is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
+<p>Licensed under LGPL-3.0-or-later · <a href="https://github.com/EXBYPIXEL/VeloRS">Source on GitHub</a></p></div><nav aria-label="Footer"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/">Compare</a><a href="/fa/" hreflang="fa">فارسی</a></nav></div></div></footer>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نصب velors — راهنمای ساخت سرور ماینکرفت بد راک (اندروید، ویندوز، لینوکس)</title>
+<meta name="description" content="راهنمای قدم‌به‌قدم نصب velors: دانلود، اجرای اول، اتصال روی UDP 19132، اپراتور کردن، تنظیم server.properties (موتورهای bedrock/java) و رفع اشکال.">
+<meta name="keywords" content="نصب سرور ماینکرفت بد راک, ساخت سرور ماینکرفت, راهنمای نصب velors, پورت 19132, سرور ماینکرفت با گوشی">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="velors contributors">
+<meta name="theme-color" content="#0a0d12">
+<link rel="canonical" href="https://velors.ir/fa/install/">
+<link rel="alternate" hreflang="en" href="https://velors.ir/install/">
+<link rel="alternate" hreflang="fa" href="https://velors.ir/fa/install/">
+<link rel="alternate" hreflang="x-default" href="https://velors.ir/install/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="velors">
+<meta property="og:title" content="نصب velors — راهنمای ساخت سرور ماینکرفت بد راک (اندروید، ویندوز، لینوکس)">
+<meta property="og:description" content="راهنمای قدم‌به‌قدم نصب velors: دانلود، اجرای اول، اتصال روی UDP 19132، اپراتور کردن، تنظیم server.properties (موتورهای bedrock/java) و رفع اشکال.">
+<meta property="og:url" content="https://velors.ir/fa/install/">
+<meta property="og:image" content="https://velors.ir/assets/logo.png">
+<meta property="og:image:width" content="2048"><meta property="og:image:height" content="784">
+<meta property="og:image:alt" content="velors — Minecraft Bedrock server software in Rust">
+<meta property="og:locale" content="fa_IR"><meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="نصب velors — راهنمای ساخت سرور ماینکرفت بد راک (اندروید، ویندوز، لینوکس)">
+<meta name="twitter:description" content="راهنمای قدم‌به‌قدم نصب velors: دانلود، اجرای اول، اتصال روی UDP 19132، اپراتور کردن، تنظیم server.properties (موتورهای bedrock/java) و رفع اشکال.">
+<meta name="twitter:image" content="https://velors.ir/assets/logo.png">
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link rel="apple-touch-icon" href="/assets/favicon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+<a class="brand" href="/fa/"><img src="/assets/logo-512.png" alt="velors logo" width="512" height="196">velors</a>
+<nav class="main" aria-label="Main"><a href="/fa/">خانه</a><a href="/fa/download/">دانلود</a><a href="/fa/install/" aria-current="page">نصب</a><a href="/plugins/">افزونه‌ها</a><a href="/benchmark/">بنچمارک</a><a href="/compare/">مقایسه</a><a href="https://github.com/EXBYPIXEL/VeloRS" rel="noopener">GitHub</a><a href="/" hreflang="en" lang="en">English</a></nav>
+</div></header>
+
+<main class="page"><div class="wrap">
+<h1>نصب سرور ماینکرفت بد راک velors</h1>
+<p class="lead">از دانلود تا سروری که بشه بهش وصل شد، توی چند دقیقه؛ روی اندروید، ویندوز یا لینوکس.</p>
+<h2>۱. دانلود</h2>
+<p>از صفحهٔ <a href="/fa/download/">دانلود</a> بیلد پلتفرم خودت رو از GitHub Releases بگیر: <code>velors.apk</code> برای اندروید یا زیپ ویندوز/لینوکس.</p>
+<h2>۲. یه بار اجراش کن</h2>
+<ul>
+<li><strong>اندروید:</strong> APK رو نصب کن، لانچر velors رو باز کن و استارت بزن. اپ لاگ زنده و آدرس سرور رو نشون می‌ده.</li>
+<li><strong>ویندوز:</strong> زیپ رو باز کن و فایل اجرایی سرور رو اجرا کن؛ کنسول زنده با اتوکامپلیت کامند باز می‌شه.</li>
+<li><strong>لینوکس:</strong> زیپ رو باز کن و فایل اجرایی رو از پوشه‌اش اجرا کن، مثلاً <code>./velors</code>. روی VPS بهتره زیر systemd یا ترمینال مالتی‌پلکسر اجراش کنی تا با قطع اتصال نخوابه.</li>
+</ul>
+<p>بار اول velors پوشه‌ها و <code>server.properties</code> رو کنار فایل اجرایی می‌سازه (تو اندروید توی حافظهٔ خود اپ): <code>plugins/</code>، <code>worlds/</code>، <code>config/</code>، <code>logs/</code>، <code>players/</code> و فایل‌های <code>ops.txt</code> و <code>whitelist.txt</code> و لیست بن.</p>
+<h2>۳. از ماینکرفت وصل شو</h2>
+<p>توی ماینکرفت بد راک یه سرور با IP دستگاهت و پورت <code>19132</code> (UDP) اضافه کن. روی همون گوشی یا شبکهٔ خونه، آدرس محلی‌ای که اپ/کنسول نشون می‌ده رو بزن. برای بازیکن‌های بیرون از شبکه‌ات، <strong>UDP 19132</strong> رو توی روتر فوروارد کن یا توی فایروال VPS بازش کن.</p>
+<h2>۴. خودت رو اپراتور کن</h2>
+<p>بازیکن‌هایی که وصل می‌شن پیش‌فرض عضو معمولی‌ان و کامند اپراتوری ندارن. از کنسول سرور به خودت اپراتور بده:</p>
+<pre><code>op YourPlayerName</code></pre>
+<div class="note warn"><strong>هشدار آفلاین‌مود:</strong> velors فعلاً لاگین آفلاین داره (احراز هویت Xbox نیست)، پس هر کسی با هر اسمی — از جمله اسم تو — می‌تونه وارد بشه. برای سرور عمومی وایت‌لیست رو روشن کن (<code>white-list=true</code> توی <code>server.properties</code> و مدیریت با <code>whitelist add &lt;name&gt;</code> توی کنسول) و اسم‌های اپراتور رو حساس بدون.</div>
+<h2>۵. تنظیم <code>server.properties</code></h2>
+<p>فایل ساخته‌شده کامنت داره و هویت، دنیا، گیم‌پلی، شبکه و نخ‌های هر بخش رو پوشش می‌ده. کلیدهایی که بیشتر دست‌کاری می‌شن:</p>
+<div class="tblwrap"><table>
+<tr><th>کلید</th><th>معنی</th></tr>
+<tr><td><code>server-name</code> / <code>motd</code></td><td>اسمی که توی لیست سرورها دیده می‌شه</td></tr>
+<tr><td><code>server-port</code></td><td>پورت UDP، پیش‌فرض <code>19132</code></td></tr>
+<tr><td><code>max-players</code></td><td>سقف تعداد بازیکن</td></tr>
+<tr><td><code>gamemode</code> / <code>difficulty</code></td><td>گیم‌مود و سختی پیش‌فرض</td></tr>
+<tr><td><code>level-type</code></td><td>دنیای <code>vanilla</code>، <code>flat</code> یا <code>void</code></td></tr>
+<tr><td><code>view-distance</code></td><td>فاصلهٔ دید چانک که با کلاینت مذاکره می‌شه</td></tr>
+<tr><td><code>worldgenerator</code></td><td>موتور جنریشن: <code>bedrock</code> (پیش‌فرض) یا <code>java</code></td></tr>
+<tr><td><code>mobai</code></td><td>موتور AI ماب: <code>bedrock</code> (پیش‌فرض) یا <code>java</code></td></tr>
+<tr><td><code>white-list</code></td><td>فقط اسم‌های وایت‌لیست‌شده می‌تونن وارد بشن</td></tr>
+</table></div>
+<p>فایل رو ویرایش کن و توی کنسول <code>reload</code> بزن (یا توی بازی <code>/reload</code>) تا تغییرات زنده اعمال بشن؛ کلیدهایی که ری‌استارت لازم دارن با اسم اعلام می‌شن. چانک‌هایی که قبلاً ساخته شدن با عوض‌کردن موتور جنریشن تبدیل نمی‌شن؛ موتور جدید چانک‌های جدید رو می‌سازه.</p>
+<h2>رفع اشکال</h2>
+<details><summary>بازیکن‌ها وصل نمی‌شن</summary><p>چک کن سرور در حال اجراست، آدرس و پورت (UDP 19132) درسته و پورت فوروارد/توی فایروال بازه. بد راک از UDP استفاده می‌کنه نه TCP؛ فوروارد کردن فقط TCP کار نمی‌کنه.</p></details>
+<details><summary>پیام نسخهٔ قدیمی/جدید میاد</summary><p>velors نیتیو روی ماینکرفت 1.21.50 هست و کلاینت‌های 1.21.0 تا 1.26.60 رو روی یه پورت قبول می‌کنه. کلاینت بیرون از این بازه وصل نمی‌شه؛ ماینکرفت یا سرور رو آپدیت کن.</p></details>
+<details><summary>پلاگین چطور اضافه کنم؟</summary><p>پلاگین‌ها رو توی پوشهٔ <code>plugins/</code> بذار و با <code>/plugins</code> مدیریتشون کن. برای نوشتن پلاگین با Rust، Python، Go یا PHP <a href="/plugins/">صفحهٔ API پلاگین (انگلیسی)</a> رو ببین.</p></details>
+</div></main>
+<footer class="site"><div class="wrap"><div class="cols"><div><p>velors یک پروژهٔ مستقل و غیررسمی است و با Mojang یا Microsoft وابستگی ندارد. Minecraft نشان تجاری Mojang AB / Microsoft است.</p>
+<p>مجوز: LGPL-3.0-or-later · <a href="https://github.com/EXBYPIXEL/VeloRS">کد منبع در GitHub</a></p></div><nav aria-label="Footer"><a href="/fa/">خانه</a><a href="/fa/download/">دانلود</a><a href="/fa/install/">نصب</a><a href="/benchmark/">بنچمارک</a><a href="/compare/">مقایسه</a><a href="/" hreflang="en">English</a></nav></div></div></footer>
+</body>
+</html>

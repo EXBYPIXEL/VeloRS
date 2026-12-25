@@ -1,0 +1,22 @@
+# velors
+
+> velors is free, open-source Minecraft Bedrock Edition server software written in Rust, for Android, Windows and Linux. Current release 0.8.5. Native Minecraft 1.21.50 (protocol 766), offline-mode login, UDP port 19132. Clients from 1.21.0 to 1.26.60 can join on the same port. World generation and mob AI engines are selectable in server.properties: bedrock (default) or java. Plugin API in Rust, Python, Go and PHP. Licensed LGPL-3.0-or-later. Source and downloads: https://github.com/EXBYPIXEL/VeloRS
+
+## Pages
+
+- [Home](https://velors.ir/): overview, features, FAQ
+- [Download](https://velors.ir/download/): Android APK, Windows and Linux builds via GitHub Releases
+- [Install](https://velors.ir/install/): setup guide, operator/whitelist, server.properties keys, troubleshooting
+- [Plugins](https://velors.ir/plugins/): plugin API, languages, examples, limits
+- [Benchmark](https://velors.ir/benchmark/): measured TPS/latency/memory with method and limitations (2026-12-25, 1.5-core local VM, clients co-located; flat world 100 active players at 20 TPS, full Bedrock world CPU-bound around 10-25 players on that box; not a capacity claim)
+- [Compare](https://velors.ir/compare/): fair comparison with PocketMine-MP and Mojang's Bedrock Dedicated Server
+- [Persian home](https://velors.ir/fa/): نسخه فارسی
+
+## Facts and limits
+
+- Generation is vanilla-like, not byte-for-byte Mojang.
+- Login is offline mode; Xbox Live authentication is not implemented yet. Use the whitelist on public servers.
+- Resource/behavior pack delivery is not implemented yet.
+- PocketMine .phar plugins do not run directly; plugins use the velors SDK.
+- Subprocess plugins (Python/Go/PHP) are desktop-only; the Android APK has no interpreter.
+- velors is unofficial and not affiliated with Mojang or Microsoft.

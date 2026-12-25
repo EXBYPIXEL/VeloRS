@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+ <url>
+  <loc>https://velors.ir/</loc>
+  <xhtml:link rel="alternate" hreflang="en" href="https://velors.ir/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://velors.ir/fa/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://velors.ir/"/>
+  <changefreq>weekly</changefreq>
+  <priority>1.0</priority>
+ </url>
+ <url>
+  <loc>https://velors.ir/download/</loc>
+  <xhtml:link rel="alternate" hreflang="en" href="https://velors.ir/download/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://velors.ir/fa/download/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://velors.ir/download/"/>
+  <changefreq>weekly</changefreq>
+  <priority>0.9</priority>
+ </url>
+ <url>
+  <loc>https://velors.ir/install/</loc>
+  <xhtml:link rel="alternate" hreflang="en" href="https://velors.ir/install/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://velors.ir/fa/install/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://velors.ir/install/"/>
+  <changefreq>monthly</changefreq>
+  <priority>0.9</priority>
+ </url>
+ <url>
+  <loc>https://velors.ir/plugins/</loc>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://velors.ir/benchmark/</loc>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://velors.ir/compare/</loc>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://velors.ir/fa/</loc>
+  <xhtml:link rel="alternate" hreflang="en" href="https://velors.ir/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://velors.ir/fa/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://velors.ir/"/>
+  <changefreq>weekly</changefreq>
+  <priority>0.9</priority>
+ </url>
+ <url>
+  <loc>https://velors.ir/fa/download/</loc>
+  <xhtml:link rel="alternate" hreflang="en" href="https://velors.ir/download/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://velors.ir/fa/download/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://velors.ir/download/"/>
+  <changefreq>weekly</changefreq>
+  <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://velors.ir/fa/install/</loc>
+  <xhtml:link rel="alternate" hreflang="en" href="https://velors.ir/install/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://velors.ir/fa/install/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://velors.ir/install/"/>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+ </url>
+</urlset>

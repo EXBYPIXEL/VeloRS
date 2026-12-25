@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>velors — Minecraft Bedrock Server Software in Rust (Android, Windows, Linux)</title>
+<meta name="description" content="velors is free, open-source Minecraft Bedrock Edition server software written in Rust for Android, Windows and Linux. Native 1.21.50, multi-version clients on UDP 19132, selectable bedrock/java generation and mob AI, plugin API.">
+<meta name="keywords" content="Minecraft Bedrock server, MCBE server software, Bedrock server in Rust, Android Minecraft server, PocketMine alternative, RakNet server, plugin API, multi-version Bedrock server, velors">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="velors contributors">
+<meta name="theme-color" content="#0a0d12">
+<link rel="canonical" href="https://velors.ir/">
+<link rel="alternate" hreflang="en" href="https://velors.ir/">
+<link rel="alternate" hreflang="fa" href="https://velors.ir/fa/">
+<link rel="alternate" hreflang="x-default" href="https://velors.ir/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="velors">
+<meta property="og:title" content="velors — Minecraft Bedrock Server Software in Rust (Android, Windows, Linux)">
+<meta property="og:description" content="velors is free, open-source Minecraft Bedrock Edition server software written in Rust for Android, Windows and Linux. Native 1.21.50, multi-version clients on UDP 19132, selectable bedrock/java generation and mob AI, plugin API.">
+<meta property="og:url" content="https://velors.ir/">
+<meta property="og:image" content="https://velors.ir/assets/logo.png">
+<meta property="og:image:width" content="2048"><meta property="og:image:height" content="784">
+<meta property="og:image:alt" content="velors — Minecraft Bedrock server software in Rust">
+<meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="fa_IR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="velors — Minecraft Bedrock Server Software in Rust (Android, Windows, Linux)">
+<meta name="twitter:description" content="velors is free, open-source Minecraft Bedrock Edition server software written in Rust for Android, Windows and Linux. Native 1.21.50, multi-version clients on UDP 19132, selectable bedrock/java generation and mob AI, plugin API.">
+<meta name="twitter:image" content="https://velors.ir/assets/logo.png">
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link rel="apple-touch-icon" href="/assets/favicon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/style.css">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "SoftwareApplication",
+   "name": "velors",
+   "alternateName": "VeloRS",
+   "applicationCategory": "GameApplication",
+   "applicationSubCategory": "Minecraft Bedrock server software",
+   "operatingSystem": "Android, Windows, Linux",
+   "softwareVersion": "0.8.5",
+   "url": "https://velors.ir/",
+   "downloadUrl": "https://github.com/EXBYPIXEL/VeloRS/releases/latest",
+   "installUrl": "https://velors.ir/install/",
+   "image": "https://velors.ir/assets/logo.png",
+   "description": "Fast, multithreaded Minecraft Bedrock Edition server software written in Rust, for Android, Windows and Linux. Native Minecraft 1.21.50 (protocol 766), multi-version clients on UDP 19132, selectable bedrock/java world generation and mob AI engines, plugin API.",
+   "programmingLanguage": "Rust",
+   "license": "https://www.gnu.org/licenses/lgpl-3.0.html",
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+   },
+   "author": {
+    "@type": "Organization",
+    "name": "velors contributors",
+    "url": "https://github.com/EXBYPIXEL/VeloRS"
+   },
+   "sameAs": [
+    "https://github.com/EXBYPIXEL/VeloRS"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "name": "velors",
+   "url": "https://velors.ir/",
+   "inLanguage": [
+    "en",
+    "fa"
+   ]
+  },
+  {
+   "@type": "FAQPage",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "What is velors?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "velors is open-source Minecraft Bedrock Edition server software written in Rust. It runs on Android, Windows and Linux, is native on Minecraft 1.21.50 (protocol 766), and lets clients from 1.21.0 to 1.26.60 join on the same UDP port, 19132."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Which Minecraft version does velors support?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Native target is Minecraft Bedrock 1.21.50 (protocol 766) in offline mode. Clients from 1.21.0 to 1.26.60 can join on the same port; non-native sessions are translated per session, and translation is only created when such a player joins."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can I run a Bedrock server on my phone?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. The Android APK is a launcher with start/stop controls and a live in-app log, so you can host from the phone and join from the same device or your local network."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does velors support plugins?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Plugins can be written in Rust, Python, Go or PHP against the velors plugin API: events, commands, scoreboards, boss bars, forms and custom mob AI registration. PocketMine .phar plugins do not run directly."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is velors free?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. velors is free and open source under the LGPL-3.0-or-later license. Downloads for Android, Windows and Linux are on GitHub Releases."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is world generation exactly vanilla?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Generation is vanilla-like, with real structure templates, caves and ores, and you can select a bedrock or java generation engine in server.properties. It is not byte-for-byte identical to Mojang generation."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does velors need a Microsoft / Xbox account?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. velors currently runs in offline mode, so players join with their username without Xbox Live authentication. On a public server, consider enabling the whitelist, because anyone can join under any name."
+     }
+    }
+   ]
+  }
+ ]
+}
+</script>
+</head>
+<body>
+<header class="site"><div class="wrap">
+<a class="brand" href="/"><img src="/assets/logo-512.png" alt="velors logo" width="512" height="196">velors</a>
+<nav class="main" aria-label="Main"><a href="/" aria-current="page">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/">Compare</a><a href="https://github.com/EXBYPIXEL/VeloRS" rel="noopener">GitHub</a><a href="/fa/" hreflang="fa" lang="fa">فارسی</a></nav>
+</div></header>
+<section class="hero"><div class="wrap">
+<img class="logo" src="/assets/logo-1024.png" srcset="/assets/logo-512.png 512w, /assets/logo-1024.png 1024w, /assets/logo.png 2048w" sizes="(max-width:640px) 88vw, 560px" alt="velors — Minecraft Bedrock server software in Rust" width="1024" height="392" fetchpriority="high">
+<h1>Minecraft Bedrock server software in Rust</h1>
+<p class="lead">velors is a fast, multithreaded server for <strong>Minecraft: Bedrock Edition</strong> that runs on <strong>Android, Windows and Linux</strong> — selectable world generation and mob AI engines, a plugin API, and multi-version clients on one port.</p>
+<div class="btns"><a class="btn primary" href="/download/">Download velors 0.8.5</a><a class="btn" href="/install/">Install guide</a><a class="btn" href="https://github.com/EXBYPIXEL/VeloRS" rel="noopener">GitHub</a></div>
+<div class="badges"><span class="badge">Native <b>1.21.50</b> · protocol 766</span><span class="badge">Clients <b>1.21.0–1.26.60</b></span><span class="badge">UDP <b>19132</b></span><span class="badge">Free &amp; open source · <b>LGPL-3.0</b></span></div>
+</div></section>
+<main><div class="wrap">
+<h2>Why run velors?</h2>
+<div class="grid">
+<div class="card"><h3>Written in Rust, multithreaded</h3><p>Async Tokio networking, parallel chunk generation and mob AI on worker pools, and a dedicated tick thread — no garbage collector pauses in the hot path.</p></div>
+<div class="card"><h3>One port, many versions</h3><p>Native on Minecraft 1.21.50 (protocol 766). Clients from 1.21.0 to 1.26.60 join on the same UDP 19132 port; translation for a version is only created when a player of that version actually joins.</p></div>
+<div class="card"><h3>Selectable engines</h3><p>World generation and mob AI each have two engines — <code>bedrock</code> (default) and <code>java</code> — chosen in <code>server.properties</code>. The selected engine is the one that runs, with no silent fallback.</p></div>
+<div class="card"><h3>Runs on your phone</h3><p>The Android APK is a launcher app with start/stop, a live log and the server address. Host from your phone and join from the same device or your LAN.</p></div>
+<div class="card"><h3>Plugin API</h3><p>Write plugins in Rust, Python, Go or PHP: cancellable events, commands, scoreboards, boss bars, forms, custom JSON UI and custom mob AI registration. <a href="/plugins/">See the plugin API</a>.</p></div>
+<div class="card"><h3>Honest numbers</h3><p>We publish our benchmark method, raw tables and limitations — including where velors is still CPU-bound. <a href="/benchmark/">Read the benchmark</a>.</p></div>
+</div>
+
+<h2>What is in the server</h2>
+<div class="tblwrap"><table>
+<tr><th>Area</th><th>velors 0.8.5</th></tr>
+<tr><td>Protocol</td><td>Minecraft Bedrock 1.21.50, protocol 766, RakNet over UDP 19132, offline-mode login</td></tr>
+<tr><td>World</td><td>Vanilla-like generation: 64 overworld biomes, caves, ores, 278 structure templates, Nether and End with portals</td></tr>
+<tr><td>Entities &amp; mob AI</td><td>30 mob types with goal-priority AI, vanilla spawn equipment and budgeted A* pathfinding, ticked in parallel</td></tr>
+<tr><td>Commands</td><td>117 commands with client autocomplete, selectors and permission defaults</td></tr>
+<tr><td>Inventory</td><td>Server-authoritative transactions matching Bedrock's ItemStackRequest/Response protocol</td></tr>
+<tr><td>Platforms</td><td>Android (arm64 APK), Windows x86-64, Linux x86-64 — same codebase</td></tr>
+</table></div>
+<div class="note"><strong>Honest limits:</strong> generation is vanilla-like, not byte-for-byte Mojang; login is offline-mode (no Xbox Live authentication yet); resource/behavior pack delivery is not implemented yet; PocketMine <code>.phar</code> plugins do not run directly. See the <a href="/compare/">fair comparison</a> with PocketMine-MP and the official Bedrock Dedicated Server.</div>
+
+<h2>Quick start</h2>
+<ol class="steps">
+<li><a href="/download/">Download</a> the build for your platform from GitHub Releases.</li>
+<li>Run it — on first start velors creates <code>server.properties</code> and its folders beside the executable (app storage on Android).</li>
+<li>Join from Minecraft Bedrock at your server address, port <code>19132</code>. Full steps in the <a href="/install/">install guide</a>.</li>
+</ol>
+
+<h2>Frequently asked questions</h2>
+<details><summary>What is velors?</summary><p>velors is open-source Minecraft Bedrock Edition server software written in Rust. It runs on Android, Windows and Linux, is native on Minecraft 1.21.50 (protocol 766), and lets clients from 1.21.0 to 1.26.60 join on the same UDP port, 19132.</p></details><details><summary>Which Minecraft version does velors support?</summary><p>Native target is Minecraft Bedrock 1.21.50 (protocol 766) in offline mode. Clients from 1.21.0 to 1.26.60 can join on the same port; non-native sessions are translated per session, and translation is only created when such a player joins.</p></details><details><summary>Can I run a Bedrock server on my phone?</summary><p>Yes. The Android APK is a launcher with start/stop controls and a live in-app log, so you can host from the phone and join from the same device or your local network.</p></details><details><summary>Does velors support plugins?</summary><p>Yes. Plugins can be written in Rust, Python, Go or PHP against the velors plugin API: events, commands, scoreboards, boss bars, forms and custom mob AI registration. PocketMine .phar plugins do not run directly.</p></details><details><summary>Is velors free?</summary><p>Yes. velors is free and open source under the LGPL-3.0-or-later license. Downloads for Android, Windows and Linux are on GitHub Releases.</p></details><details><summary>Is world generation exactly vanilla?</summary><p>Generation is vanilla-like, with real structure templates, caves and ores, and you can select a bedrock or java generation engine in server.properties. It is not byte-for-byte identical to Mojang generation.</p></details><details><summary>Does velors need a Microsoft / Xbox account?</summary><p>No. velors currently runs in offline mode, so players join with their username without Xbox Live authentication. On a public server, consider enabling the whitelist, because anyone can join under any name.</p></details>
+</div></main>
+<footer class="site"><div class="wrap"><div class="cols"><div><p>velors is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
+<p>Licensed under LGPL-3.0-or-later · <a href="https://github.com/EXBYPIXEL/VeloRS">Source on GitHub</a></p></div><nav aria-label="Footer"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/">Compare</a><a href="/fa/" hreflang="fa">فارسی</a></nav></div></div></footer>
+</body>
+</html>

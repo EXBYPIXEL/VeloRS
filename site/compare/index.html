@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>velors vs PocketMine-MP vs BDS — Fair Minecraft Bedrock Server Comparison</title>
+<meta name="description" content="Fair comparison of velors, PocketMine-MP and Mojang&#x27;s Bedrock Dedicated Server: vanilla behavior, plugins, platforms, client versions, login and licensing — including when not to choose velors.">
+<meta name="keywords" content="PocketMine alternative, velors vs PocketMine-MP, Bedrock Dedicated Server alternative, best Minecraft Bedrock server software, MCBE server comparison">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="velors contributors">
+<meta name="theme-color" content="#0a0d12">
+<link rel="canonical" href="https://velors.ir/compare/">
+<link rel="alternate" hreflang="en" href="https://velors.ir/compare/">
+<link rel="alternate" hreflang="x-default" href="https://velors.ir/compare/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="velors">
+<meta property="og:title" content="velors vs PocketMine-MP vs BDS — Fair Minecraft Bedrock Server Comparison">
+<meta property="og:description" content="Fair comparison of velors, PocketMine-MP and Mojang&#x27;s Bedrock Dedicated Server: vanilla behavior, plugins, platforms, client versions, login and licensing — including when not to choose velors.">
+<meta property="og:url" content="https://velors.ir/compare/">
+<meta property="og:image" content="https://velors.ir/assets/logo.png">
+<meta property="og:image:width" content="2048"><meta property="og:image:height" content="784">
+<meta property="og:image:alt" content="velors — Minecraft Bedrock server software in Rust">
+<meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="fa_IR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="velors vs PocketMine-MP vs BDS — Fair Minecraft Bedrock Server Comparison">
+<meta name="twitter:description" content="Fair comparison of velors, PocketMine-MP and Mojang&#x27;s Bedrock Dedicated Server: vanilla behavior, plugins, platforms, client versions, login and licensing — including when not to choose velors.">
+<meta name="twitter:image" content="https://velors.ir/assets/logo.png">
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link rel="apple-touch-icon" href="/assets/favicon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+<a class="brand" href="/"><img src="/assets/logo-512.png" alt="velors logo" width="512" height="196">velors</a>
+<nav class="main" aria-label="Main"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/" aria-current="page">Compare</a><a href="https://github.com/EXBYPIXEL/VeloRS" rel="noopener">GitHub</a><a href="/fa/" hreflang="fa" lang="fa">فارسی</a></nav>
+</div></header>
+
+<main class="page"><div class="wrap">
+<h1>velors vs PocketMine-MP vs Bedrock Dedicated Server</h1>
+<p class="lead">A fair comparison. Each option is the right choice for someone — including the cases where that someone is not you and the answer is not velors. We have not run a controlled head-to-head benchmark against the other two, so this page makes no speed claims against them.</p>
+
+<div class="tblwrap"><table>
+<tr><th></th><th>velors</th><th>PocketMine-MP</th><th>Bedrock Dedicated Server (BDS)</th></tr>
+<tr><td><strong>What it is</strong></td><td>Independent open-source server in Rust</td><td>Long-running open-source server in PHP</td><td>Mojang's official server binary</td></tr>
+<tr><td><strong>Vanilla behavior</strong></td><td>Vanilla-like generation and gameplay, still maturing; not byte-for-byte Mojang</td><td>Custom implementation; vanilla features added over many years, some areas intentionally different</td><td>The reference: exact vanilla behavior by definition</td></tr>
+<tr><td><strong>Plugin ecosystem</strong></td><td>Young API (Rust/Python/Go/PHP), few ready-made plugins yet</td><td>Mature ecosystem, large library of existing plugins</td><td>Official add-ons and scripting API; no general plugin system like the other two</td></tr>
+<tr><td><strong>Platforms</strong></td><td>Android APK, Windows, Linux</td><td>Windows, Linux, macOS (PHP runtime); Android via third-party setups</td><td>Windows and Linux</td></tr>
+<tr><td><strong>Client versions</strong></td><td>1.21.0–1.26.60 on one port, native 1.21.50</td><td>Tracks current Bedrock releases; older clients generally not supported</td><td>Matches the current release; older clients not supported</td></tr>
+<tr><td><strong>Login</strong></td><td>Offline mode only (no Xbox auth yet)</td><td>Xbox Live authentication supported</td><td>Xbox Live authentication</td></tr>
+<tr><td><strong>World generation / mob AI choice</strong></td><td>Selectable <code>bedrock</code> or <code>java</code> engines for each</td><td>Built-in generators; plugins can add more</td><td>Vanilla only</td></tr>
+<tr><td><strong>Source / license</strong></td><td>Open source, LGPL-3.0-or-later</td><td>Open source, LGPL-3.0</td><td>Closed source, Mojang terms</td></tr>
+</table></div>
+
+<h2>Choose PocketMine-MP if…</h2>
+<p>You want the mature plugin ecosystem and years of community knowledge, Xbox-authenticated logins, and you are comfortable running a PHP stack. If your server depends on existing PocketMine plugins, velors cannot run them directly — that alone can settle the choice.</p>
+<h2>Choose BDS if…</h2>
+<p>You want exact vanilla behavior with the least surprise, official support, and you do not need a general plugin API or multi-version clients. For a pure vanilla survival realm with friends, BDS is hard to argue against.</p>
+<h2>Choose velors if…</h2>
+<ul>
+<li>You want to host from an <strong>Android phone</strong> with a launcher app, or run one Rust binary on a small VPS.</li>
+<li>Your players are on <strong>mixed Bedrock versions</strong> and you want them on one port.</li>
+<li>You want to pick <strong>bedrock or java generation/mob AI</strong>, or write plugins in Rust/Python/Go/PHP — including custom mob AI.</li>
+<li>You are fine with a younger project: offline-mode login, vanilla-<em>like</em> (not identical) generation, and a small plugin library. Our <a href="/benchmark/">benchmark page</a> shows current performance honestly, including the weak spots.</li>
+</ul>
+<p>Still curious? <a href="/download/">Download velors 0.8.5</a> — it is free, and trying it next to your current server costs an evening at most.</p>
+</div></main>
+<footer class="site"><div class="wrap"><div class="cols"><div><p>velors is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
+<p>Licensed under LGPL-3.0-or-later · <a href="https://github.com/EXBYPIXEL/VeloRS">Source on GitHub</a></p></div><nav aria-label="Footer"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/">Compare</a><a href="/fa/" hreflang="fa">فارسی</a></nav></div></div></footer>
+</body>
+</html>

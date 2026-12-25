@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install velors — Minecraft Bedrock Server Setup Guide (Android, Windows, Linux)</title>
+<meta name="description" content="Step-by-step velors install guide: download, first run, join on UDP 19132, operator setup, server.properties configuration (bedrock/java engines) and troubleshooting.">
+<meta name="keywords" content="install Minecraft Bedrock server, velors install, Bedrock server setup, server.properties, port 19132, Android Bedrock server setup">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="velors contributors">
+<meta name="theme-color" content="#0a0d12">
+<link rel="canonical" href="https://velors.ir/install/">
+<link rel="alternate" hreflang="en" href="https://velors.ir/install/">
+<link rel="alternate" hreflang="fa" href="https://velors.ir/fa/install/">
+<link rel="alternate" hreflang="x-default" href="https://velors.ir/install/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="velors">
+<meta property="og:title" content="Install velors — Minecraft Bedrock Server Setup Guide (Android, Windows, Linux)">
+<meta property="og:description" content="Step-by-step velors install guide: download, first run, join on UDP 19132, operator setup, server.properties configuration (bedrock/java engines) and troubleshooting.">
+<meta property="og:url" content="https://velors.ir/install/">
+<meta property="og:image" content="https://velors.ir/assets/logo.png">
+<meta property="og:image:width" content="2048"><meta property="og:image:height" content="784">
+<meta property="og:image:alt" content="velors — Minecraft Bedrock server software in Rust">
+<meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="fa_IR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Install velors — Minecraft Bedrock Server Setup Guide (Android, Windows, Linux)">
+<meta name="twitter:description" content="Step-by-step velors install guide: download, first run, join on UDP 19132, operator setup, server.properties configuration (bedrock/java engines) and troubleshooting.">
+<meta name="twitter:image" content="https://velors.ir/assets/logo.png">
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link rel="apple-touch-icon" href="/assets/favicon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+<a class="brand" href="/"><img src="/assets/logo-512.png" alt="velors logo" width="512" height="196">velors</a>
+<nav class="main" aria-label="Main"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/" aria-current="page">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/">Compare</a><a href="https://github.com/EXBYPIXEL/VeloRS" rel="noopener">GitHub</a><a href="/fa/" hreflang="fa" lang="fa">فارسی</a></nav>
+</div></header>
+
+<main class="page"><div class="wrap">
+<h1>Install a velors Minecraft Bedrock server</h1>
+<p class="lead">From download to a joinable server in a few minutes — on Android, Windows or Linux.</p>
+
+<h2>1. Download</h2>
+<p>Get the build for your platform from the <a href="/download/">download page</a> (GitHub Releases): <code>velors.apk</code> for Android, or the Windows/Linux zip.</p>
+
+<h2>2. Run it once</h2>
+<ul>
+<li><strong>Android:</strong> install the APK, open the velors launcher and tap start. The app shows the live log and server address.</li>
+<li><strong>Windows:</strong> unzip and run the server executable. A live console opens with tab-completion for commands.</li>
+<li><strong>Linux:</strong> unzip and run the executable, e.g. <code>./velors</code> from its folder. For a VPS, run it under systemd or a terminal multiplexer so it survives disconnects.</li>
+</ul>
+<p>On first start velors creates its folders and <code>server.properties</code> beside the executable (app-private storage on Android): <code>plugins/</code>, <code>worlds/</code>, <code>config/</code>, <code>logs/</code>, <code>players/</code>, plus <code>ops.txt</code>, <code>whitelist.txt</code> and ban lists.</p>
+
+<h2>3. Join from Minecraft</h2>
+<p>In Minecraft Bedrock, add a server with your machine's IP address and port <code>19132</code> (UDP). On the same phone or LAN, use the local address shown in the app/console. For players outside your network, forward <strong>UDP 19132</strong> on your router, or open it in your VPS firewall.</p>
+
+<h2>4. Make yourself operator</h2>
+<p>Joining players are plain members by default — no operator commands. Grant yourself operator from the server console:</p>
+<pre><code>op YourPlayerName</code></pre>
+<div class="note warn"><strong>Offline mode warning:</strong> velors currently uses offline login (no Xbox Live authentication), so anyone can join under any name — including yours. On a public server, turn on the whitelist (<code>white-list=true</code> in <code>server.properties</code>, manage with <code>whitelist add &lt;name&gt;</code> in the console) and treat operator names as sensitive.</div>
+
+<h2>5. Configure <code>server.properties</code></h2>
+<p>The generated file is commented and covers identity, world, gameplay, network and per-subsystem threads. The keys most operators touch first:</p>
+<div class="tblwrap"><table>
+<tr><th>Key</th><th>Meaning</th></tr>
+<tr><td><code>server-name</code> / <code>motd</code></td><td>Name shown in the server list</td></tr>
+<tr><td><code>server-port</code></td><td>UDP port, default <code>19132</code></td></tr>
+<tr><td><code>max-players</code></td><td>Player cap</td></tr>
+<tr><td><code>gamemode</code> / <code>difficulty</code></td><td>Default game mode and difficulty</td></tr>
+<tr><td><code>level-type</code></td><td><code>vanilla</code>, <code>flat</code> or <code>void</code> world</td></tr>
+<tr><td><code>view-distance</code></td><td>Chunk view distance negotiated with clients</td></tr>
+<tr><td><code>worldgenerator</code></td><td>Generation engine: <code>bedrock</code> (default) or <code>java</code></td></tr>
+<tr><td><code>mobai</code></td><td>Mob AI engine: <code>bedrock</code> (default) or <code>java</code></td></tr>
+<tr><td><code>white-list</code></td><td>Only whitelisted names may join</td></tr>
+</table></div>
+<p>Edit the file and run <code>reload</code> in the console (or <code>/reload</code> in game) to apply changes live; properties that need a restart are reported by name. Already-generated chunks do not convert when you switch the generation engine — the new engine generates new chunks.</p>
+
+<h2>Troubleshooting</h2>
+<details><summary>Players cannot connect</summary><p>Check that the server is running, the address and port (UDP 19132) are correct, and the port is forwarded/open in the firewall. Bedrock uses UDP, not TCP — forwarding only TCP will not work.</p></details>
+<details><summary>“Outdated client / server” messages</summary><p>velors is native on Minecraft 1.21.50 and accepts clients from 1.21.0 to 1.26.60 on the same port. Clients outside that range cannot join; update Minecraft or the server.</p></details>
+<details><summary>How do I add plugins?</summary><p>Drop plugins into the <code>plugins/</code> folder and manage them with <code>/plugins</code>. See the <a href="/plugins/">plugin API page</a> for writing your own in Rust, Python, Go or PHP.</p></details>
+</div></main>
+<footer class="site"><div class="wrap"><div class="cols"><div><p>velors is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
+<p>Licensed under LGPL-3.0-or-later · <a href="https://github.com/EXBYPIXEL/VeloRS">Source on GitHub</a></p></div><nav aria-label="Footer"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/">Compare</a><a href="/fa/" hreflang="fa">فارسی</a></nav></div></div></footer>
+</body>
+</html>

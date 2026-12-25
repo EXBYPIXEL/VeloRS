@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>velors Plugin API — Write Bedrock Server Plugins in Rust, Python, Go, PHP</title>
+<meta name="description" content="The velors plugin API for Minecraft Bedrock servers: events, commands, scoreboards, boss bars, forms and custom mob AI in Rust, Python, Go or PHP, with tutorials and examples.">
+<meta name="keywords" content="Minecraft Bedrock plugin API, Bedrock server plugins, velors plugins, PocketMine alternative plugins, Rust Minecraft plugin, Python Bedrock plugin">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="velors contributors">
+<meta name="theme-color" content="#0a0d12">
+<link rel="canonical" href="https://velors.ir/plugins/">
+<link rel="alternate" hreflang="en" href="https://velors.ir/plugins/">
+<link rel="alternate" hreflang="x-default" href="https://velors.ir/plugins/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="velors">
+<meta property="og:title" content="velors Plugin API — Write Bedrock Server Plugins in Rust, Python, Go, PHP">
+<meta property="og:description" content="The velors plugin API for Minecraft Bedrock servers: events, commands, scoreboards, boss bars, forms and custom mob AI in Rust, Python, Go or PHP, with tutorials and examples.">
+<meta property="og:url" content="https://velors.ir/plugins/">
+<meta property="og:image" content="https://velors.ir/assets/logo.png">
+<meta property="og:image:width" content="2048"><meta property="og:image:height" content="784">
+<meta property="og:image:alt" content="velors — Minecraft Bedrock server software in Rust">
+<meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="fa_IR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="velors Plugin API — Write Bedrock Server Plugins in Rust, Python, Go, PHP">
+<meta name="twitter:description" content="The velors plugin API for Minecraft Bedrock servers: events, commands, scoreboards, boss bars, forms and custom mob AI in Rust, Python, Go or PHP, with tutorials and examples.">
+<meta name="twitter:image" content="https://velors.ir/assets/logo.png">
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link rel="apple-touch-icon" href="/assets/favicon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+<a class="brand" href="/"><img src="/assets/logo-512.png" alt="velors logo" width="512" height="196">velors</a>
+<nav class="main" aria-label="Main"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/" aria-current="page">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/">Compare</a><a href="https://github.com/EXBYPIXEL/VeloRS" rel="noopener">GitHub</a><a href="/fa/" hreflang="fa" lang="fa">فارسی</a></nav>
+</div></header>
+
+<main class="page"><div class="wrap">
+<h1>velors plugin API</h1>
+<p class="lead">Write Minecraft Bedrock server plugins in <strong>Rust, Python, Go or PHP</strong> — same few-lines surface in every language: register an event handler or a command, no boilerplate.</p>
+
+<h2>What plugins can do</h2>
+<div class="grid">
+<div class="card"><h3>Events</h3><p>Before (cancellable, mutable, priority-ordered) and after events for join/quit, chat, commands, block break/place, entity spawn/damage/death, player death/respawn and inventory clicks.</p></div>
+<div class="card"><h3>Commands &amp; UI</h3><p>Plugin commands appear in the client's command list with autocomplete. Scoreboards, boss bars, forms and custom JSON UI are built in.</p></div>
+<div class="card"><h3>Custom mob AI</h3><p>Register your own mob AI, spawn mobs with your AI, another mob's AI, or no AI — and switch mob AI off globally for game modes that do not need it.</p></div>
+<div class="card"><h3>Scheduler &amp; storage</h3><p>Tick and async scheduler, permission nodes, services, and per-plugin config, data folder and key-value storage.</p></div>
+</div>
+
+<h2>Hello, plugin (Python)</h2>
+<pre><code>from velors import Plugin, on, command
+
+class Hello(Plugin):
+    @on("player.chat")
+    def chat(self, e):
+        if e.message == "ping":
+            e.player.send_message("pong!")
+
+    @command("hello", description="Say hello")
+    def hello(self, sender, args):
+        return f"Hello, {sender.name}!"
+
+if __name__ == "__main__":
+    Hello().run()</code></pre>
+<p class="mut">The same plugin in Go, PHP (PocketMine-shaped <code>PluginBase</code> with <code>#[On]</code>/<code>#[Command]</code> attributes) and Rust (native, type-safe typed events) is in the repository examples, with a tutorial per language.</p>
+
+<h2>Choosing a language</h2>
+<div class="tblwrap"><table>
+<tr><th>Language</th><th>How it runs</th><th>Good for</th></tr>
+<tr><td>Rust</td><td>Native library, type-safe typed events</td><td>Performance-critical plugins</td></tr>
+<tr><td>Python</td><td>Subprocess, JSON-RPC, hot-reloadable</td><td>Fast iteration, game logic</td></tr>
+<tr><td>Go</td><td>Subprocess, JSON-RPC, hot-reloadable</td><td>Typed code with quick reloads</td></tr>
+<tr><td>PHP</td><td>Subprocess, PocketMine-shaped API</td><td>Operators coming from PocketMine-MP</td></tr>
+</table></div>
+
+<div class="note"><strong>Honest limits:</strong> subprocess plugins (Python/Go/PHP) are desktop-only — there is no interpreter in the Android APK. Native Rust plugins are trusted per-platform builds without hot reload. PocketMine <code>.phar</code> plugins do not run directly; porting is a rewrite against the velors SDK, usually a small one.</div>
+
+<h2>Documentation and examples</h2>
+<ul>
+<li><a href="https://github.com/EXBYPIXEL/VeloRS/blob/main/docs/PLUGINS.md" rel="noopener">Plugin API reference</a></li>
+<li>Tutorials: <a href="https://github.com/EXBYPIXEL/VeloRS/blob/main/docs/tutorials/plugin-python.md" rel="noopener">Python</a> · <a href="https://github.com/EXBYPIXEL/VeloRS/blob/main/docs/tutorials/plugin-go.md" rel="noopener">Go</a> · <a href="https://github.com/EXBYPIXEL/VeloRS/blob/main/docs/tutorials/plugin-php.md" rel="noopener">PHP</a> · <a href="https://github.com/EXBYPIXEL/VeloRS/blob/main/docs/tutorials/plugin-rust.md" rel="noopener">Rust</a></li>
+<li>Manage installed plugins in game or console with <code>/plugins</code>. New to velors? Start with the <a href="/install/">install guide</a>.</li>
+</ul>
+</div></main>
+<footer class="site"><div class="wrap"><div class="cols"><div><p>velors is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
+<p>Licensed under LGPL-3.0-or-later · <a href="https://github.com/EXBYPIXEL/VeloRS">Source on GitHub</a></p></div><nav aria-label="Footer"><a href="/">Home</a><a href="/download/">Download</a><a href="/install/">Install</a><a href="/plugins/">Plugins</a><a href="/benchmark/">Benchmark</a><a href="/compare/">Compare</a><a href="/fa/" hreflang="fa">فارسی</a></nav></div></div></footer>
+</body>
+</html>
