@@ -732,3 +732,24 @@ header.site.is-open .hdr-shell{box-shadow:0 14px 34px rgba(0,0,0,.32)}
 .hdr-menu-btn,.hdr-tile,.hdr-tile:hover,.hdr-tile-ic,.hdr-download,.hdr-download:hover{
  box-shadow:none}
 .gh-live{box-shadow:inset 0 0 0 2px rgba(255,255,255,.12),inset 0 -16px 0 rgba(0,0,0,.25)}
+
+/* ===== velors-unified16: no header hairline when open; grass card one
+   piece - every texture same tile/pixel size, no seam, tighter top ===== */
+header.site{border-bottom:none;box-shadow:none}
+.hdr-shell,header.site.is-open .hdr-shell,header.site.is-scrolled .hdr-shell,
+header.site.is-open.is-scrolled .hdr-shell{border-bottom:none}
+.hdr-grid,header.site.is-open .hdr-grid{border-top:none}
+.hdr-bar{border-bottom:none}
+.hdr-shell::after{box-shadow:none}
+/* one pixel size everywhere: 128px tile = 8px per texture pixel.
+   Side strip shows top half of the side texture; dirt behind it is the
+   same tile, so at the strip edge the dirt rows continue seamlessly. */
+.gh-live{padding:72px 20px 16px;
+ background-image:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAB/ElEQVR42l2Sv2vbQBiGHzsuOMQ/pHaQ2iLqqHQsEfZWMIhOXjx2KRn8b3TLkr8oU4aCi7sVguWhUMjZAkFOoq2kunZsCkYdzB2ybzp9353ee5/vrdxeXxZCpgBESQ6A77kc18I4o2Obuj+ezvE9lxPnWeOq3agzCRYYjVMAdkXBn5d9vn39gtE4xfdcmmd1luut/vlMSKb3ksrt9WUxns61ymjQQ32X1dQK4wxAn6sKmfLX6uJ7Lh3bRMhUH1JqjmUA4FgGHdtkNOhpi1WAZnKHkCm+5zIJFvQvzgG08iRYAPAdFwAhU12rRUlOGGc4loGQqQalXlGG9zv4TNM2iZKcjm3ie+4hA4BWd8jy7kZbUC8p7x3LIEpyHMvYT0Ed7tgmjw8/aDf2xMM4Y1cUzISkeVYnW21Yrrcs11vNpao24+kcIVM9d/X8KMk1k3JvEiyIknzPwLEMDaUMTXkvXzy2UlUNBUVZGQ16OJZBGGe6HsYZQqYImdLqDomSnJOP799eKYVdUZCtNnTfvGA8ndNu1FnbPWqrB7LVhmqlwkxIXtkmP+9nhHFG5dOHd0UYZ/QvzjVZgNfPnx4k8HgpK1VAXwaY//pHlOQHCVQ2jhMqZLqfggqT77k82T1q+pNgge+5OvfHCQWoqY3Kt1JtdYd07m505tU0VF+J/geMLz8uuJAzzAAAAABJRU5ErkJggg==");
+ background-repeat:repeat;background-size:128px 128px;background-position:0 0}
+.gh-live::before{height:64px;background-size:128px 128px;box-shadow:none}
+.gh-live::after{height:8px;background-size:128px 128px;box-shadow:none}
+@media(max-width:560px){
+ .gh-live{padding:56px 13px 13px;background-size:96px 96px}
+ .gh-live::before{height:48px;background-size:96px 96px}
+ .gh-live::after{height:6px;background-size:96px 96px}}
