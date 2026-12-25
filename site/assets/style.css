@@ -709,3 +709,26 @@ a.gh-stat:hover{border-color:#b6f34a;background:rgba(28,34,12,.85)}
  .gh-live{padding:74px 13px 14px;background-size:auto,88px 88px}
  .gh-live::before{height:56px;background-size:112px 112px}
  .gh-live::after{height:5px;background-size:112px 112px}}
+
+/* ===== velors-flat15: kill leftover old-design shadows; header flush
+   with no hairline and no empty strip behind it (hero background runs
+   under the header, content offset moved into hero/page padding) ===== */
+body{padding-top:0}
+.hero{padding-top:92px;background:radial-gradient(620px 300px at 50% -40px,rgba(168,225,12,.14),transparent 70%)}
+main.page{padding-top:88px}
+@media(max-width:560px){.hero{padding-top:84px}main.page{padding-top:80px}}
+/* flush header: no line, background continues behind it */
+.hdr-shell,header.site.is-open .hdr-shell{
+ border:none;border-bottom:none;
+ background:linear-gradient(180deg,rgba(10,13,18,.42),rgba(10,13,18,.18));
+ box-shadow:none}
+.hdr-grid{border-top:none}
+header.site.is-scrolled .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 28px rgba(0,0,0,.35)}
+header.site.is-open .hdr-shell{box-shadow:0 14px 34px rgba(0,0,0,.32)}
+/* old-design soft shadows/glows removed site-wide */
+.hero img.logo,.brand img{filter:none}
+.card,.card:hover,.btn,.btn:hover,details,.note,.tblwrap,pre,.step,.plugin-card,
+.hdr-menu-btn,.hdr-tile,.hdr-tile:hover,.hdr-tile-ic,.hdr-download,.hdr-download:hover{
+ box-shadow:none}
+.gh-live{box-shadow:inset 0 0 0 2px rgba(255,255,255,.12),inset 0 -16px 0 rgba(0,0,0,.25)}
