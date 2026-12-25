@@ -608,9 +608,9 @@ pub fn velors_large_dripstone_cells_with(
     let radius = sent_column_radius(config)?;
     if radius.clamped {
         static LOGGED: std::sync::Once = std::sync::Once::new();
-        LOGGED.call_once(|| eprintln!(
+        LOGGED.call_once(|| crate::console::log(crate::console::Level::Warn, format!(
             "dripstone: column_radius configured {:?} sent {:?}              (vendored decode cap {}); radii above the cap              never roll, sent range renormalised",
-            radius.configured, radius.sent, radius.cap));
+            radius.configured, radius.sent, radius.cap)));
     }
     // Exact vanilla JSON is the production-sent form; the
     // sent builder only differs if a future cap ever

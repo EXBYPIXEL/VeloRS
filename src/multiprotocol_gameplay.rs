@@ -648,10 +648,32 @@ fn stack_form_inventory_slot(protocol: u32) -> StackForm {
     }
 }
 
-/// MobEquipment / AddItemActor / AddPlayer held item.
+/// AddItemActor / AddPlayer held item (plain descriptor).
 fn stack_form_equipment(protocol: u32) -> StackForm {
     if protocol >= 2168 {
         StackForm::Descriptor2168
+    } else {
+        StackForm::Wrapper
+    }
+}
+
+/// MobEquipment item: descriptor V2 from 975.
+fn stack_form_mob_equipment(protocol: u32) -> StackForm {
+    if protocol >= 2168 {
+        StackForm::Descriptor2168
+    } else if protocol >= 975 {
+        StackForm::DescriptorV2
+    } else {
+        StackForm::Wrapper
+    }
+}
+
+/// MobArmorEquipment items: descriptor V2 from 1001.
+fn stack_form_mob_armor(protocol: u32) -> StackForm {
+    if protocol >= 2168 {
+        StackForm::Descriptor2168
+    } else if protocol >= 1001 {
+        StackForm::DescriptorV2
     } else {
         StackForm::Wrapper
     }
@@ -1364,6 +1386,14 @@ fn translate_level_chunk<'a>(
         w.bool(false); // optional subchunk limit: absent
     }
     w.bool(cache);
+    if protocol >= 2168 {
+        // >=2168 always carries the cache-blob list after
+        // cache_enabled (empty here: native never sends
+        // blobs); without it the client reads the chunk
+        // payload itself as blob hashes and the packet
+        // runs off the end.
+        w.varuint(0); // cache blobs
+    }
     w.varuint(out_payload.len() as u64);
     w.bytes(&out_payload);
     if protocol >= 2225 {
@@ -1588,7 +1618,7 @@ fn translate_mob_equipment(
         &mut w,
         protocol,
         stack.as_ref(),
-        stack_form_equipment(protocol),
+        stack_form_mob_equipment(protocol),
     );
     w.bytes(&tail);
     Some(w.finish())
@@ -1617,7 +1647,7 @@ fn translate_mob_armor(
             &mut w,
             protocol,
             stack.as_ref(),
-            stack_form_equipment(protocol),
+            stack_form_mob_armor(protocol),
         );
     }
     w.bytes(&packet[r.pos..]);
@@ -1634,7 +1664,6 @@ fn translate_add_item_actor(
     let unique = r.varint()?;
     let runtime = r.varuint()?;
     let stack = read_internal_stack(&mut r, StackForm::Wrapper)?;
-    let tail = packet[r.pos..].to_vec();
     let mut w = Writer::new();
     w.packet(PK_ADD_ITEM_ACTOR);
     w.varint(unique);
@@ -1645,7 +1674,231 @@ fn translate_add_item_actor(
         stack.as_ref(),
         stack_form_equipment(protocol),
     );
-    w.bytes(&tail);
+    if protocol < 2168 {
+        w.bytes(&packet[r.pos..]);
+        return Some(w.finish());
+    }
+    // Tail: position + velocity vec3s, entity metadata
+    // (>=2168 entry shape), from-fishing bool.
+    w.bytes(r.bytes(12 + 12)?);
+    copy_entity_metadata(protocol, &mut r, &mut w)?;
+    w.bytes(&packet[r.pos..]);
+    Some(w.finish())
+}
+
+/// AbilityData (UpdateAbilities body, also embedded in
+/// AddPlayer) rewritten from the native 766 layer shape to
+/// the >=776 shape: protocol 776 added a vertical fly speed
+/// float between the horizontal fly speed and the walk speed
+/// of every layer (AbilitiesIndex 19), so a native layer is
+/// four bytes short for those clients and the whole packet
+/// is rejected as malformed. Reads the native form from `r`
+/// and writes the client form to `w`; `None` on any shape
+/// this does not recognise (drop, never forward by guess).
+fn translate_ability_data(
+    r: &mut Reader,
+    w: &mut Writer,
+) -> Option<()> {
+    // lei64 unique id, player/command permission bytes.
+    w.bytes(r.bytes(8 + 1 + 1)?);
+    let layers = r.u8()?;
+    w.u8(layers);
+    for _ in 0..layers {
+        // le16 layer type, le32 abilities set, le32 values,
+        // lef32 fly speed, lef32 walk speed (native).
+        let layer = r.bytes(2 + 4 + 4 + 4 + 4)?;
+        let set = u32::from_le_bytes([
+            layer[2], layer[3], layer[4], layer[5],
+        ]) | (1 << 19); // vertical fly speed is set
+        w.bytes(&layer[..2]);
+        w.le32(set);
+        w.bytes(&layer[6..14]); // values + fly speed
+        w.lef32(1.0); // base vertical fly speed
+        w.bytes(&layer[14..18]); // walk speed
+    }
+    Some(())
+}
+
+/// Copy one native entity-metadata map (varuint count, then
+/// key/type/value entries) from `r` to `w` in this client's
+/// shape. >=2168 entries carry the type id twice: varuint
+/// then a raw u8 of the same value; forwarding the native
+/// single-id entry desyncs every following entry and the
+/// client rejects the packet. Compound-tag values are not
+/// copied: the native metadata never emits them, and
+/// guessing an NBT length here would risk forwarding a
+/// malformed packet.
+fn copy_entity_metadata(
+    protocol: u32,
+    r: &mut Reader,
+    w: &mut Writer,
+) -> Option<()> {
+    let count = r.varuint()?;
+    if count > 256 {
+        return None;
+    }
+    w.varuint(count);
+    for _ in 0..count {
+        let key = r.varuint()?;
+        let kind = r.varuint()?;
+        w.varuint(key);
+        w.varuint(kind);
+        if protocol >= 2168 {
+            w.u8(kind as u8);
+        }
+        match kind {
+            0 => { w.bytes(r.bytes(1)?); } // byte
+            1 => { w.bytes(r.bytes(2)?); } // int16 LE
+            2 => { w.varint(r.varint()?); } // varint32
+            3 => { w.bytes(r.bytes(4)?); } // float32 LE
+            4 => { w.string(&r.string()?); } // string
+            6 => {
+                let pos = r.block_pos()?;
+                write_block_pos_for(w, protocol, pos);
+            } // block position
+            7 => { w.varint(r.varint()?); } // varint64
+            8 => { w.bytes(r.bytes(12)?); } // vec3
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
+/// ItemStackResponse (id 148) at 2168+: each entry's
+/// container list became optional (2168 double-optional,
+/// 2193 single optional), slot net ids became optional
+/// the same way, and the custom name became a redactable
+/// string (name + optional filtered name). Forwarding
+/// the native entry shape desyncs every response.
+fn translate_item_stack_response(
+    protocol: u32,
+    packet: &[u8],
+    payload_at: usize,
+) -> Option<Vec<u8>> {
+    if protocol < 2168 {
+        return Some(packet.to_vec());
+    }
+    let mut r = Reader::new(packet);
+    r.pos = payload_at;
+    let entries = r.varuint()?;
+    if entries > 256 {
+        return None;
+    }
+    let mut w = Writer::with_capacity(packet.len() + 32);
+    w.packet(PK_ITEM_STACK_RESPONSE);
+    w.varuint(entries);
+    for _ in 0..entries {
+        let result = r.u8()?;
+        let request_id = r.varint32()?;
+        w.u8(result);
+        w.varint(request_id as i64);
+        if result != 0 {
+            // No container info on failure; the optional
+            // itself is still on the wire.
+            w.bool(false);
+            continue;
+        }
+        if protocol >= 2193 {
+            w.bool(true);
+        } else {
+            w.bool(true);
+            w.bool(true);
+        }
+        let containers = r.varuint()?;
+        if containers > 256 {
+            return None;
+        }
+        w.varuint(containers);
+        for _ in 0..containers {
+            let (container, dynamic) =
+                read_native_container_name(&mut r)?;
+            write_container_name_for(
+                &mut w, protocol, container, dynamic,
+            );
+            let slots = r.varuint()?;
+            if slots > 512 {
+                return None;
+            }
+            w.varuint(slots);
+            for _ in 0..slots {
+                let head = r.bytes(3)?.to_vec();
+                let net_id = r.varint32()?;
+                let custom = r.string()?;
+                let filtered = r.string()?;
+                let durability = r.varint32()?;
+                w.bytes(&head);
+                if protocol >= 2193 {
+                    w.bool(true);
+                } else {
+                    w.bool(true);
+                    w.bool(true);
+                }
+                w.varint(net_id as i64);
+                w.string(&custom);
+                w.bool(!filtered.is_empty());
+                if !filtered.is_empty() {
+                    w.string(&filtered);
+                }
+                w.varint(durability as i64);
+            }
+        }
+    }
+    if r.pos != packet.len() {
+        return None;
+    }
+    Some(w.finish())
+}
+
+/// UpdateAttributes (id 29): 729 added default-min and
+/// default-max floats to every attribute entry. Older
+/// clients get those eight bytes stripped per entry;
+/// forwarding the native entry desyncs the list.
+fn translate_update_attributes(
+    protocol: u32,
+    packet: &[u8],
+    payload_at: usize,
+) -> Option<Vec<u8>> {
+    if protocol >= 729 {
+        return Some(packet.to_vec());
+    }
+    let mut r = Reader::new(packet);
+    r.pos = payload_at;
+    let runtime = r.varuint()?;
+    let count = r.varuint()?;
+    if count > 256 {
+        return None;
+    }
+    let mut w = Writer::with_capacity(packet.len());
+    w.packet(PK_UPDATE_ATTRIBUTES);
+    w.varuint(runtime);
+    w.varuint(count);
+    for _ in 0..count {
+        // min, max, current (kept); default-min,
+        // default-max (729+, stripped); default (kept).
+        let head = r.bytes(12)?.to_vec();
+        r.bytes(8)?;
+        let default = r.bytes(4)?.to_vec();
+        let name = r.string()?;
+        let modifiers = r.varuint()?;
+        if modifiers > 256 {
+            return None;
+        }
+        w.bytes(&head);
+        w.bytes(&default);
+        w.string(&name);
+        w.varuint(modifiers);
+        for _ in 0..modifiers {
+            let id = r.string()?;
+            let mod_name = r.string()?;
+            // amount f32, operation lei32, operand lei32,
+            // serializable bool: unchanged across families.
+            let tail = r.bytes(4 + 4 + 4 + 1)?.to_vec();
+            w.string(&id);
+            w.string(&mod_name);
+            w.bytes(&tail);
+        }
+    }
+    w.bytes(&packet[r.pos..]); // tick
     Some(w.finish())
 }
 
@@ -1665,7 +1918,6 @@ fn translate_add_player(
     let platform = r.string()?;
     let fixed = r.bytes(12 + 12 + 12)?.to_vec();
     let held = read_internal_stack(&mut r, StackForm::Wrapper)?;
-    let tail = packet[r.pos..].to_vec();
     let mut w = Writer::with_capacity(packet.len() + 32);
     w.packet(PK_ADD_PLAYER);
     w.bytes(&uuid);
@@ -1679,7 +1931,120 @@ fn translate_add_player(
         held.as_ref(),
         stack_form_equipment(protocol),
     );
-    w.bytes(&tail);
+    if protocol < 776 {
+        w.bytes(&packet[r.pos..]);
+        return Some(w.finish());
+    }
+    // Tail: varint game type, entity metadata, property
+    // sync counts, embedded AbilityData, then links /
+    // platform. The AbilityData layers need the >=776
+    // vertical fly speed (see translate_ability_data); the
+    // rest is copied verbatim once located.
+    let gamemode = r.varint()?;
+    w.varint(gamemode);
+    copy_entity_metadata(protocol, &mut r, &mut w)?;
+    // PropertySyncData: int count + entries, float count +
+    // entries. The native encoder sends both empty; parse
+    // the counts anyway so a future non-empty form is
+    // dropped instead of desyncing the AbilityData offset.
+    if r.varuint()? != 0 || r.varuint()? != 0 {
+        return None;
+    }
+    w.varuint(0);
+    w.varuint(0);
+    translate_ability_data(&mut r, &mut w)?;
+    w.bytes(&packet[r.pos..]);
+    Some(w.finish())
+}
+
+/// SetActorData: runtime id, entity metadata, then the
+/// synced-property counts and tick verbatim. Only the
+/// >=2168 metadata entry shape differs from native.
+fn translate_set_actor_data(
+    protocol: u32,
+    packet: &[u8],
+    payload_at: usize,
+) -> Option<Vec<u8>> {
+    if protocol < 2168 {
+        return Some(packet.to_vec());
+    }
+    let mut r = Reader::new(packet);
+    r.pos = payload_at;
+    let runtime = r.varuint()?;
+    let mut w = Writer::with_capacity(packet.len() + 16);
+    w.packet(PK_SET_ACTOR_DATA);
+    w.varuint(runtime);
+    copy_entity_metadata(protocol, &mut r, &mut w)?;
+    w.bytes(&packet[r.pos..]);
+    Some(w.finish())
+}
+
+/// AddActor for >=2168: native shape with the metadata map
+/// rewritten to the >=2168 entry shape; 2225 also gains the
+/// trailing optional passenger-of-block byte. Below 2168
+/// the native packet is already the client shape.
+fn translate_add_actor(
+    protocol: u32,
+    packet: &[u8],
+    payload_at: usize,
+) -> Option<Vec<u8>> {
+    if protocol < 2168 {
+        return Some(packet.to_vec());
+    }
+    let mut r = Reader::new(packet);
+    r.pos = payload_at;
+    let unique = r.varint()?;
+    let runtime = r.varuint()?;
+    let kind = r.string()?;
+    // Position, velocity, pitch/yaw/head-yaw/body-yaw.
+    let fixed = r.bytes(12 + 12 + 16)?.to_vec();
+    let attributes = r.varuint()?;
+    if attributes > 64 {
+        return None;
+    }
+    let mut w = Writer::with_capacity(packet.len() + 16);
+    w.packet(PK_ADD_ACTOR);
+    w.varint(unique);
+    w.varuint(runtime);
+    w.string(&kind);
+    w.bytes(&fixed);
+    w.varuint(attributes);
+    for _ in 0..attributes {
+        w.string(&r.string()?);
+        w.bytes(r.bytes(12)?); // min / current / max
+    }
+    copy_entity_metadata(protocol, &mut r, &mut w)?;
+    w.bytes(&packet[r.pos..]); // synced props + links
+    if protocol >= 2225 {
+        w.bool(false); // optional passenger-of-block: absent
+    }
+    Some(w.finish())
+}
+
+/// CorrectPlayerMovePrediction: >=827 inserts a rotation
+/// vec2 and an optional vehicle angular velocity between
+/// velocity and on-ground; the native packet is nine bytes
+/// short for those clients.
+fn translate_correct_player_move_prediction(
+    protocol: u32,
+    packet: &[u8],
+    payload_at: usize,
+) -> Option<Vec<u8>> {
+    if protocol < 827 {
+        return Some(packet.to_vec());
+    }
+    let mut r = Reader::new(packet);
+    r.pos = payload_at;
+    let prediction_type = r.u8()?;
+    let fixed = r.bytes(12 + 12)?.to_vec(); // position + velocity
+    let mut w = Writer::with_capacity(packet.len() + 9);
+    w.packet(PK_CORRECT_PLAYER_MOVE_PREDICTION);
+    w.u8(prediction_type);
+    w.bytes(&fixed);
+    w.lef32(0.0); // rotation pitch
+    w.lef32(0.0); // rotation yaw
+    w.bool(false); // vehicle angular velocity: absent
+    w.bytes(&packet[r.pos..]); // on-ground + tick
     Some(w.finish())
 }
 
@@ -1702,7 +2067,7 @@ fn translate_text_outbound(
     };
     let message = r.string()?;
     let mut parameters = Vec::new();
-    if matches!(text_type, 2 | 3 | 4 | 5) && r.remaining() > 0 {
+    if matches!(text_type, 2 | 3 | 4) && r.remaining() > 0 {
         let count = r.varuint32()? as usize;
         if count > 64 {
             return None;
@@ -1721,27 +2086,20 @@ fn translate_text_outbound(
     let xuid = tail(&mut r)?;
     let platform = tail(&mut r)?;
     let filtered = tail(&mut r)?;
-    let (category, names): (u8, &[&str]) = match text_type {
-        1 | 7 | 8 => (1, &["chat", "whisper", "announcement"]),
-        2 | 3 | 4 => (2, &["translate", "popup", "jukeboxPopup"]),
-        _ => (
-            0,
-            &[
-                "raw",
-                "tip",
-                "systemMessage",
-                "textObjectWhisper",
-                "textObjectAnnouncement",
-                "textObject",
-            ],
-        ),
+    // >=898 shape: localize, then the type discriminant
+    // (898 alone; >=924 a category byte before it: chat-like
+    // 1, translate-like 2, everything else 0), variant
+    // fields, xuid, platform, optional filtered message.
+    let category: u8 = match text_type {
+        1 | 7 | 8 => 1,
+        2 | 3 | 4 => 2,
+        _ => 0,
     };
     let mut w = Writer::new();
     w.packet(PK_TEXT);
     w.bool(localize);
-    w.u8(category);
-    for name in names {
-        w.string(name);
+    if protocol >= 924 {
+        w.u8(category);
     }
     w.u8(text_type);
     if category == 1 {
@@ -1930,13 +2288,30 @@ pub fn translate_outbound<'a>(
             translate_add_player(protocol, packet, payload_at).map(std::borrow::Cow::Owned)
         }
         PK_ADD_ACTOR => {
-            if protocol >= 2225 {
-                let mut out = packet.to_vec();
-                out.push(0); // optional passenger-of-block
-                Some(std::borrow::Cow::Owned(out))
-            } else {
-                Some(std::borrow::Cow::Borrowed(packet))
-            }
+            translate_add_actor(protocol, packet, payload_at)
+                .map(std::borrow::Cow::Owned)
+        }
+        PK_SET_ACTOR_DATA => {
+            translate_set_actor_data(protocol, packet, payload_at)
+                .map(std::borrow::Cow::Owned)
+        }
+        PK_CORRECT_PLAYER_MOVE_PREDICTION => {
+            translate_correct_player_move_prediction(
+                protocol, packet, payload_at,
+            )
+            .map(std::borrow::Cow::Owned)
+        }
+        PK_ITEM_STACK_RESPONSE => {
+            translate_item_stack_response(
+                protocol, packet, payload_at,
+            )
+            .map(std::borrow::Cow::Owned)
+        }
+        PK_UPDATE_ATTRIBUTES => {
+            translate_update_attributes(
+                protocol, packet, payload_at,
+            )
+            .map(std::borrow::Cow::Owned)
         }
         PK_MOVE_PLAYER => {
             translate_move_player_outbound(
@@ -2044,11 +2419,48 @@ pub fn translate_outbound<'a>(
                 Some(std::borrow::Cow::Borrowed(packet))
             }
         }
+        PK_UPDATE_ABILITIES => {
+            if protocol < 776 {
+                Some(std::borrow::Cow::Borrowed(packet))
+            } else {
+                // >=776 layers carry a vertical fly speed
+                // float the native shape lacks; forwarding
+                // native bytes here is a malformed packet
+                // for those clients (join-time kick).
+                let mut r = Reader::new(packet);
+                r.pos = payload_at;
+                let mut w = Writer::with_capacity(packet.len() + 8);
+                w.packet(PK_UPDATE_ABILITIES);
+                translate_ability_data(&mut r, &mut w)?;
+                if r.pos != packet.len() {
+                    return None;
+                }
+                Some(std::borrow::Cow::Owned(w.finish()))
+            }
+        }
         PK_BOSS_EVENT => {
             if protocol >= 1001 {
                 None
-            } else {
+            } else if protocol < 776 {
                 Some(std::borrow::Cow::Borrowed(packet))
+            } else {
+                // >=776 show/title events carry a filtered
+                // title string after the title; insert the
+                // empty form so the rest stays aligned.
+                let mut r = Reader::new(packet);
+                r.pos = payload_at;
+                let _boss = r.varint()?;
+                let event = r.varuint()?;
+                if event != 0 && event != 5 {
+                    return Some(std::borrow::Cow::Borrowed(packet));
+                }
+                let _title = r.string()?;
+                let mut out =
+                    Vec::with_capacity(packet.len() + 1);
+                out.extend_from_slice(&packet[..r.pos]);
+                out.push(0); // filtered title: empty
+                out.extend_from_slice(&packet[r.pos..]);
+                Some(std::borrow::Cow::Owned(out))
             }
         }
         PK_SET_SCORE => {
@@ -2093,10 +2505,25 @@ pub fn translate_outbound<'a>(
                 Some(std::borrow::Cow::Borrowed(packet))
             }
         }
-        PK_BLOCK_EVENT | PK_CONTAINER_OPEN
-        | PK_BLOCK_ACTOR_DATA => {
+        PK_BLOCK_EVENT | PK_BLOCK_ACTOR_DATA => {
             translate_block_positions(
                 protocol, packet, payload_at, 0, 1,
+            ).map(std::borrow::Cow::Owned)
+        }
+        PK_CONTAINER_OPEN => {
+            // ContainerOpen payload is window id + container
+            // type bytes BEFORE the block position (unlike
+            // BlockEvent/BlockActorData, whose position is
+            // first). Translating with prefix 0 read the
+            // window/type bytes as the position: for the
+            // player inventory (type 255) a >=944 client
+            // received type 254, a phantom container it
+            // silently rejects -- the first open was only
+            // the client's local prediction and the second
+            // press did nothing, while native 766 (no
+            // translation) worked. Skip the 2 prefix bytes.
+            translate_block_positions(
+                protocol, packet, payload_at, 2, 1,
             ).map(std::borrow::Cow::Owned)
         }
         PK_SET_SPAWN_POSITION => {
@@ -2179,11 +2606,11 @@ pub fn translate_outbound<'a>(
         | PK_CONTAINER_SET_DATA | PK_CONTAINER_CLOSE
         | PK_REMOVE_ACTOR | PK_TAKE_ITEM_ACTOR
         | PK_MOVE_ACTOR_ABSOLUTE | PK_SET_ACTOR_MOTION
-        | PK_SET_ACTOR_LINK | PK_UPDATE_ATTRIBUTES
-        | PK_UPDATE_ABILITIES | PK_UPDATE_ADVENTURE_SETTINGS
-        | PK_SET_ACTOR_DATA | PK_AVAILABLE_ACTOR_IDENTIFIERS
-        | PK_RESPAWN | PK_CORRECT_PLAYER_MOVE_PREDICTION
-        | PK_ITEM_STACK_RESPONSE | PK_TRANSFER
+        | PK_SET_ACTOR_LINK
+        | PK_UPDATE_ADVENTURE_SETTINGS
+        | PK_AVAILABLE_ACTOR_IDENTIFIERS
+        | PK_RESPAWN
+        | PK_TRANSFER
         | PK_SPAWN_PARTICLE_EFFECT | PK_HURT_ARMOR
         | PK_SPAWN_EXPERIENCE_ORB | PK_TOAST_REQUEST
         | PK_DEATH_INFO | PK_SHOW_CREDITS | PK_SET_LAST_HURT_BY
@@ -2294,6 +2721,7 @@ fn translate_use_item_data(
     r: &mut Reader,
     protocol: u32,
     out: &mut Writer,
+    auth: bool,
 ) -> Option<()> {
     let action = r.varint32()?;
     let trigger = if protocol >= 1001 {
@@ -2303,7 +2731,14 @@ fn translate_use_item_data(
     } else {
         0
     };
-    let pos = read_block_pos_for(r, protocol)?;
+    // Auth-embedded item interaction carries a signed
+    // BlockPos at every protocol (766 included); the
+    // standalone transaction switched to signed at 944.
+    let pos = if auth {
+        r.signed_block_pos()?
+    } else {
+        read_block_pos_for(r, protocol)?
+    };
     let face = if protocol >= 1001 {
         r.u8()? as i64
     } else {
@@ -2333,10 +2768,16 @@ fn translate_use_item_data(
     } else {
         0
     };
-    // Native 766 UseItemData.
+    // Native 766 UseItemData: signed BlockPos inside
+    // PlayerAuthInput, UBlockPos in the standalone
+    // InventoryTransaction packet.
     out.varuint(action as u64);
     out.varuint(trigger);
-    out.block_pos(pos.0, pos.1, pos.2);
+    if auth {
+        out.signed_block_pos(pos.0, pos.1, pos.2);
+    } else {
+        out.block_pos(pos.0, pos.1, pos.2);
+    }
     out.varint(face);
     out.varint(hotbar as i64);
     out.bytes(&native_stack_bytes(held.as_ref()));
@@ -2449,7 +2890,12 @@ fn write_native_changed_slots(
     request_id: i32,
     changed: &[(i8, Vec<i8>)],
 ) {
-    if request_id == 0 {
+    // Native layout carries legacy changed-slots only for
+    // request ids below -1 that are even; a real click
+    // (request_id = -1) has no block, and writing the count
+    // byte anyway shifted every following field and broke
+    // the native parse (bow / portal lighting).
+    if !(request_id < -1 && request_id & 1 == 0) {
         return;
     }
     out.varuint(changed.len() as u64);
@@ -2500,7 +2946,7 @@ fn translate_inventory_transaction(
         0 | 1 => {}
         2 => {
             translate_use_item_data(
-                &mut r, protocol, &mut payload,
+                &mut r, protocol, &mut payload, false,
             )?;
         }
         3 => {
@@ -2914,19 +3360,22 @@ fn translate_block_actions(
     for _ in 0..count {
         let action = r.varint32()?;
         out.varint(action as i64);
-        if protocol >= 2168 {
-            let pos = read_block_pos_for(r, protocol)?;
+        // PlayerBlockAction pos is a signed BlockPos at
+        // every protocol (766 included), and the native
+        // auth parser now reads it signed too. Crack (18)
+        // carries pos+face like the other break actions;
+        // omitting it desynced the whole auth packet for
+        // protocols below 2168 while mining.
+        if protocol >= 2168
+            || matches!(action, 0 | 1 | 2 | 18 | 26 | 27)
+        {
+            let pos = r.signed_block_pos()?;
             let face = r.varint32()?;
-            out.block_pos(pos.0, pos.1, pos.2);
-            out.varint(face as i64);
-        } else if matches!(action, 0 | 1 | 2 | 26 | 27) {
-            let pos = read_block_pos_for(r, protocol)?;
-            let face = r.varint32()?;
-            out.block_pos(pos.0, pos.1, pos.2);
+            out.signed_block_pos(pos.0, pos.1, pos.2);
             out.varint(face as i64);
         } else {
             // Native parser expects pos+face unconditionally.
-            out.block_pos(0, 0, 0);
+            out.signed_block_pos(0, 0, 0);
             out.varint(0);
         }
     }
@@ -3057,7 +3506,7 @@ fn translate_auth_input(
         );
         out.varuint(action_count as u64);
         out.bytes(&actions.finish());
-        translate_use_item_data(&mut r, protocol, &mut out)?;
+        translate_use_item_data(&mut r, protocol, &mut out, true)?;
         item_txn = Some(out.finish());
     }
     let mut stack_request: Option<Vec<u8>> = None;
@@ -3198,16 +3647,18 @@ fn translate_text_inbound(
     let mut r = Reader::new(packet);
     r.pos = payload_at;
     let localize = r.bool()?;
-    let category = r.u8()?;
-    let name_count = match category {
-        0 => 6,
-        1 | 2 => 3,
-        _ => return None,
-    };
-    for _ in 0..name_count {
-        r.string()?;
+    // >=924 carries a category byte before the type
+    // discriminant; 898 has the discriminant alone. The
+    // category is derived from the type, never trusted.
+    if protocol >= 924 {
+        let _category = r.u8()?;
     }
     let text_type = r.u8()?;
+    let category: u8 = match text_type {
+        1 | 7 | 8 => 1,
+        2 | 3 | 4 => 2,
+        _ => 0,
+    };
     let source = if category == 1 {
         Some(r.string()?)
     } else {
@@ -3344,7 +3795,7 @@ fn translate_mob_equipment_inbound(
     let runtime = r.varuint()?;
     let stack = read_internal_stack(
         &mut r,
-        stack_form_equipment(protocol),
+        stack_form_mob_equipment(protocol),
     )?;
     let tail = packet[r.pos..].to_vec();
     let mut w = Writer::new();
@@ -3798,6 +4249,199 @@ mod gameplay_tests {
     }
 
     #[test]
+    fn join_packets_gain_2168_family_fields() {
+        // Regression (issue 7): a 2193 client was kicked at
+        // join. Reference-decoding the whole join burst
+        // showed the native shapes forwarded unchanged were
+        // malformed at 2168+: metadata entries missing the
+        // duplicated type byte, CorrectPlayerMovePrediction
+        // missing rotation/vehicle fields (827+), Text
+        // carrying the 898-only category name strings
+        // (924+), and ItemStackResponse missing its
+        // optional wrappers. (ResourcePacksInfo count and
+        // LevelChunk cache-blob vec are covered by the
+        // family-shape test in multiprotocol.rs and the
+        // capture decode respectively.)
+        let out = |protocol: u32, packet: &[u8]| {
+            translate_outbound(
+                &SessionAdapter::for_protocol(protocol),
+                packet,
+            )
+            .unwrap_or_else(|| panic!("dropped at {protocol}"))
+            .into_owned()
+        };
+
+        // SetActorData with two metadata entries.
+        let mut w = Writer::new();
+        w.packet(PK_SET_ACTOR_DATA);
+        w.varuint(1);
+        w.varuint(2);
+        w.varuint(0);
+        w.varuint(7);
+        w.varint(12345);
+        w.varuint(4);
+        w.varuint(4);
+        w.string("MV");
+        w.varuint(0);
+        w.varuint(0);
+        w.varuint(0);
+        let packet = w.finish();
+        assert_eq!(out(818, &packet), packet);
+        let fixed = out(2193, &packet);
+        assert_eq!(fixed.len(), packet.len() + 2);
+        // Duplicated type bytes after each entry type.
+        assert!(fixed.windows(3).any(|b| b == [0, 7, 7]));
+        assert!(fixed.windows(3).any(|b| b == [4, 4, 4]));
+
+        // CorrectPlayerMovePrediction.
+        let mut w = Writer::new();
+        w.packet(PK_CORRECT_PLAYER_MOVE_PREDICTION);
+        w.u8(0);
+        w.vec3(0.5, 80.0, 0.5);
+        w.vec3(0.0, 0.0, 0.0);
+        w.bool(true);
+        w.varuint(7);
+        let packet = w.finish();
+        assert_eq!(out(818, &packet), packet);
+        let fixed = out(2193, &packet);
+        assert_eq!(fixed.len(), packet.len() + 9);
+        assert_eq!(&fixed[fixed.len() - 2..], &[1, 7]);
+
+        // ItemStackResponse: one success, one error entry.
+        let mut w = Writer::new();
+        w.packet(PK_ITEM_STACK_RESPONSE);
+        w.varuint(2);
+        w.u8(0);
+        w.varint(-2);
+        w.varuint(1); // containers
+        w.u8(0);
+        w.bool(false); // no dynamic id
+        w.varuint(1); // slots
+        w.bytes(&[1, 1, 64]);
+        w.varint(7); // net id
+        w.string("");
+        w.string("");
+        w.varint(0);
+        w.u8(1);
+        w.varint(-4);
+        let packet = w.finish();
+        assert_eq!(out(818, &packet), packet);
+        assert_eq!(out(2193, &packet).len(), packet.len() + 3);
+        assert_eq!(out(2168, &packet).len(), packet.len() + 5);
+
+        // Text: 898 is localize + type; 924+ inserts a
+        // category byte before the type.
+        let mut w = Writer::new();
+        w.packet(PK_TEXT);
+        w.u8(1); // chat
+        w.bool(false);
+        w.string("MV");
+        w.string("hi");
+        w.string("");
+        w.string("");
+        w.string("");
+        let packet = w.finish();
+        let at898 = out(898, &packet);
+        let at2193 = out(2193, &packet);
+        assert_eq!(at2193.len() - at898.len(), 1);
+    }
+
+
+    #[test]
+    fn ability_layers_gain_vertical_fly_speed_from_776() {
+        // Regression (issue 6): protocol 776 added a vertical
+        // fly speed float to every ability layer. The native
+        // UpdateAbilities / AddPlayer bytes forwarded unchanged
+        // are four bytes short per layer for >=776 clients
+        // (818 included), which reject the packet and kick
+        // during join, before spawn.
+        let player = PlayerState::default();
+        let abilities =
+            crate::packets::update_abilities_packet(&player);
+        let add_player =
+            crate::packets::add_player_packet(&player);
+        let boss = crate::packets::boss_event_packet(
+            7, 0, "Boss", 1.0, 5, 0, 0,
+        );
+        for (protocol, _) in SUPPORTED {
+            let adapter = SessionAdapter::for_protocol(*protocol);
+            let out = translate_outbound(&adapter, &abilities)
+                .unwrap_or_else(|| {
+                    panic!("abilities dropped at {protocol}")
+                });
+            if *protocol < 776 {
+                assert_eq!(&*out, &abilities[..], "{protocol}");
+            } else {
+                assert_eq!(
+                    out.len(),
+                    abilities.len() + 4,
+                    "{protocol}"
+                );
+                // Layer: after header, lei64, two permission
+                // bytes and the layer count comes le16 type,
+                // le32 set, le32 values, fly, vertical, walk.
+                let (_, at) = packet_id_and_payload(&out).unwrap();
+                let layer = at + 8 + 1 + 1 + 1;
+                let set = u32::from_le_bytes([
+                    out[layer + 2],
+                    out[layer + 3],
+                    out[layer + 4],
+                    out[layer + 5],
+                ]);
+                assert_ne!(set & (1 << 19), 0, "{protocol}");
+                let vertical = f32::from_le_bytes([
+                    out[layer + 14],
+                    out[layer + 15],
+                    out[layer + 16],
+                    out[layer + 17],
+                ]);
+                assert_eq!(vertical, 1.0, "{protocol}");
+                // Walk speed is the native packet's last float.
+                assert_eq!(
+                    &out[out.len() - 4..],
+                    &abilities[abilities.len() - 4..],
+                    "{protocol}"
+                );
+            }
+            // AddPlayer embeds the same AbilityData.
+            let out = translate_outbound(&adapter, &add_player);
+            if *protocol >= 2225 {
+                assert!(out.is_none(), "{protocol}");
+            } else if *protocol < 776 {
+                assert_eq!(
+                    &*out.unwrap(),
+                    &add_player[..],
+                    "{protocol}"
+                );
+            } else if *protocol < 2168 {
+                assert_eq!(
+                    out.unwrap().len(),
+                    add_player.len() + 4,
+                    "{protocol}"
+                );
+            } else {
+                // >=2168 also rewrites the held stack into
+                // descriptor form, so length is not +4.
+                assert!(out.is_some(), "{protocol}");
+            }
+            // BossEvent show gained a filtered-title string
+            // at the same boundary.
+            let out = translate_outbound(&adapter, &boss);
+            if *protocol >= 1001 {
+                assert!(out.is_none(), "{protocol}");
+            } else if *protocol < 776 {
+                assert_eq!(&*out.unwrap(), &boss[..], "{protocol}");
+            } else {
+                assert_eq!(
+                    out.unwrap().len(),
+                    boss.len() + 1,
+                    "{protocol}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn auth_input_old_and_new_normalize() {
         // 685: u64 flags, no interact rotation, analog tail.
         let mut w = Writer::new();
@@ -3916,6 +4560,59 @@ mod gameplay_tests {
         let out = translate_outbound(&adapter, &packet)
             .expect("chunk translates");
         assert_eq!(&*out, packet.as_slice());
+    }
+
+    #[test]
+    fn container_open_translation_keeps_window_and_type() {
+        // Regression: ContainerOpen was translated with
+        // prefix 0 like BlockEvent, so at >=944 the
+        // window/type bytes were read as the block
+        // position and the player inventory (type 255)
+        // reached the client as phantom type 254, which
+        // it silently rejects (second inventory press
+        // dead on 1.26+ clients, fine on native 766).
+        for protocol in [944, 1001, 2225] {
+            // Player inventory: window 1, type 255,
+            // pos (0,0,0), entity 419. Signed-y encoding
+            // of (0,0,0) is byte-identical, so the whole
+            // packet must pass through unchanged.
+            let mut w = Writer::new();
+            w.packet(PK_CONTAINER_OPEN);
+            w.u8(1);
+            w.u8(255);
+            w.block_pos(0, 0, 0);
+            w.varint(419);
+            let packet = w.finish();
+            let out = translate_outbound(
+                &SessionAdapter::for_protocol(protocol),
+                &packet,
+            )
+            .expect("container open translates");
+            assert_eq!(&*out, packet.as_slice(), "{protocol}");
+            // Block container: window 2, type 0 (chest),
+            // pos (10,64,-3), entity -1. Only the y
+            // encoding flips to signed at >=944.
+            let mut w = Writer::new();
+            w.packet(PK_CONTAINER_OPEN);
+            w.u8(2);
+            w.u8(0);
+            w.block_pos(10, 64, -3);
+            w.varint(-1);
+            let packet = w.finish();
+            let mut ew = Writer::new();
+            ew.packet(PK_CONTAINER_OPEN);
+            ew.u8(2);
+            ew.u8(0);
+            ew.signed_block_pos(10, 64, -3);
+            ew.varint(-1);
+            let expected = ew.finish();
+            let out = translate_outbound(
+                &SessionAdapter::for_protocol(protocol),
+                &packet,
+            )
+            .expect("chest open translates");
+            assert_eq!(&*out, expected.as_slice(), "{protocol}");
+        }
     }
 
     #[test]

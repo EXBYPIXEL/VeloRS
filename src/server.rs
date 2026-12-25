@@ -614,6 +614,46 @@ fn bedrock_chunk_to_chunk_data(
         cave_quarts,
         top_y,
     };
+    if dim == 1 {
+        // Nether heights must mean the cavern floor, the
+        // same contract the local dimension generator
+        // writes (`nether_column_from_solid`: highest
+        // walkable surface at or below y100, else the lava
+        // surface). `highest_non_air_y` instead returns
+        // the bedrock roof (127), so every surface_height
+        // consumer that adds 1 -- /dimension arrival above
+        // all -- spawned the player ABOVE the roof at
+        // y128, trapped over solid bedrock with movement
+        // corrections bouncing them back up. top_y above
+        // keeps the true roof for the encoder.
+        let reg = registry();
+        let walkable = |runtime: i32| {
+            runtime != air && reg.by_hash.get(&runtime)
+                .map(|(name, _)| !matches!(
+                    name.as_str(),
+                    "minecraft:lava" | "minecraft:flowing_lava"
+                    | "minecraft:water" | "minecraft:flowing_water"
+                    | "minecraft:fire" | "minecraft:soul_fire"
+                    | "minecraft:portal"))
+                .unwrap_or(false)
+        };
+        for lx in 0..16i32 {
+            for lz in 0..16i32 {
+                let mut floor = 31;
+                for y in (32..=100).rev() {
+                    if walkable(chunk.block_at(lx, y, lz))
+                        && chunk.block_at(lx, y + 1, lz) == air
+                        && chunk.block_at(lx, y + 2, lz) == air
+                        && chunk.block_at(lx, y + 3, lz) == air
+                    {
+                        floor = y;
+                        break;
+                    }
+                }
+                chunk.heights[(lx * 16 + lz) as usize] = floor;
+            }
+        }
+    }
     chunk.truncate();
     // Extras: keep only records addressed inside this
     // chunk; count the rest for the caller's log.
@@ -4431,6 +4471,55 @@ mod worldgenerator_tests {
     }
 
     #[test]
+    fn bedrock_nether_heights_are_cavern_floor_not_roof() {
+        use crate::bedrock_sidecar::{Chunk, Dimension, SubChunk};
+        let air = crate::registry::air_hash();
+        let bedrock = crate::registry::registry()
+            .block("minecraft:bedrock").unwrap().default_hash();
+        let netherrack = crate::registry::registry()
+            .block("minecraft:netherrack").unwrap().default_hash();
+        let mut subchunks = Vec::new();
+        for sub in 0..8 {
+            let mut indices = Box::new([0u16; 4096]);
+            for lx in 0..16usize {
+                for lz in 0..16usize {
+                    // Cavern floor y=40 (sub 2, ly 8) and
+                    // bedrock roof y=124..=127 (sub 7).
+                    if sub == 2 {
+                        indices[lx << 8 | lz << 4 | 8] = 2;
+                    }
+                    if sub == 7 {
+                        for ly in 12..16usize {
+                            indices[lx << 8 | lz << 4 | ly] = 1;
+                        }
+                    }
+                }
+            }
+            subchunks.push(SubChunk {
+                palette: vec![air, bedrock, netherrack],
+                indices,
+                biome_palette: vec![8],
+                biome_indices: Box::new([0u16; 4096]),
+            });
+        }
+        let (chunk, _, _) = bedrock_chunk_to_chunk_data(Chunk {
+            dimension: Dimension::Nether,
+            chunk_x: 0,
+            chunk_z: 0,
+            min_y: 0,
+            subchunks,
+            water: Vec::new(),
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            ticks: Vec::new(),
+        }, 12345).unwrap();
+        // Spawn/surface consumers add 1: must land in the
+        // cavern (41), never above the roof (128).
+        assert_eq!(chunk.heights[0], 40);
+        assert_eq!(chunk.top_y, 127);
+    }
+
+    #[test]
     fn bedrock_chunk_conversion_refuses_unknown_hash() {
         let mut bedrock = synthetic_bedrock_chunk();
         bedrock.subchunks[0].palette[1] = 0x7fff_ffff;
@@ -5695,6 +5784,50 @@ impl HeavyGate {
         if self.awaiting_spawn {
             return None;
         }
+        // Skin heavies (PlayerList ADD / PlayerSkin, ~19KB)
+        // are model visibility, not join burst: gating them
+        // like the big join packets (5s stagger + ACK hold +
+        // FIFO behind AvailableCommands/CreativeContent/
+        // CraftingData) left other players modelless and
+        // skinless for 17-25s after joining (two-client
+        // probe), and a respawn skin refresh could land
+        // long after the death screen. Skin therefore
+        // paces at 1s from spawn / last big heavy, ignores
+        // the big-heavy ACK hold (RakNet ordering still
+        // delivers it after anything sent before it), jumps
+        // queued big heavies in take_next_outbound, and
+        // does not stamp the gate (record_sent), so it
+        // never delays a big heavy either. Pre-spawn rules
+        // unchanged: own PlayerList immediate, PlayerSkin
+        // held until a spawn has been sent.
+        let skin_only = !batch_has_heavy_kind(
+            packets, HeavyPacket::Big)
+            && (batch_has_heavy_kind(
+                    packets, HeavyPacket::PlayerListAdd)
+                || batch_has_heavy_kind(
+                    packets, HeavyPacket::PlayerSkin));
+        if skin_only {
+            match self.spawn_sent_at {
+                None => {
+                    if batch_has_heavy_kind(
+                        packets, HeavyPacket::PlayerSkin)
+                    {
+                        return None;
+                    }
+                    return Some(now);
+                }
+                Some(spawn) => {
+                    let mut ready =
+                        spawn + Duration::from_secs(1);
+                    if let Some(last) = self.last_heavy_sent_at
+                    {
+                        ready = ready.max(
+                            last + Duration::from_secs(1));
+                    }
+                    return Some(ready);
+                }
+            }
+        }
         let mut ready = self
             .last_heavy_sent_at
             .map(|last| last + HEAVY_STAGGER);
@@ -5864,7 +5997,12 @@ impl HeavyGate {
         {
             self.awaiting_spawn = true;
         }
-        if is_heavy_join_batch(packets) {
+        // Only big heavies stamp the gate: a skin heavy
+        // must not delay AvailableCommands & co. by a full
+        // stagger, and the first big heavy after the
+        // pre-spawn own-skin PlayerList is already spaced
+        // by spawn+HEAVY_STAGGER.
+        if batch_has_heavy_kind(packets, HeavyPacket::Big) {
             self.last_heavy_sent_at = Some(sent_at);
             self.prev_heavy_cutoff = Some(ord_after);
             // Empty range (no datagram produced): nothing
@@ -5981,8 +6119,97 @@ fn is_latency_batch(packets: &[SharedPacket]) -> bool {
                     | Some(PK_MOVE_ACTOR_ABSOLUTE)
                     | Some(PK_CORRECT_PLAYER_MOVE_PREDICTION)
                     | Some(PK_SET_HEALTH)
+                    // Container/inventory handshake: small,
+                    // no block state, and the client waits on
+                    // it to show/close the window. Queued
+                    // behind the join/dimension chunk flood
+                    // (window-blocked chunk batches at the
+                    // queue front) ContainerOpen/Close took
+                    // 2-4s on the live server and the press
+                    // looked dead; after the flood drained
+                    // the same sequence answered in ~60ms.
+                    // Latency batches keep FIFO among
+                    // themselves, so open/content/close
+                    // order is preserved.
+                    | Some(PK_CONTAINER_OPEN)
+                    | Some(PK_CONTAINER_CLOSE)
+                    | Some(PK_INVENTORY_CONTENT)
+                    | Some(PK_INVENTORY_SLOT)
+                    | Some(PK_ITEM_STACK_RESPONSE)
+                    | Some(PK_PLAYER_HOTBAR)
             )
         })
+}
+
+/// Non-forced player movement waiting for the per-tick
+/// flush, in first-dirtied order, one entry per actor no
+/// matter how many auth inputs landed this tick. The
+/// packet itself is built at flush time from the actor's
+/// then-current state, so coalescing drops only
+/// superseded snapshots, never the latest position.
+/// Forced movement (teleport / correction / knockback
+/// follow-up / dismount / piston / rotation sync) does
+/// not pass through here: `broadcast_movement(force)`
+/// sends immediately and removes any dirty entry, so a
+/// stale snapshot can never overtake it.
+#[derive(Default)]
+struct MovementCoalescer {
+    dirty: Vec<SocketAddr>,
+}
+
+impl MovementCoalescer {
+    fn mark(&mut self, addr: SocketAddr) {
+        if !self.dirty.contains(&addr) {
+            self.dirty.push(addr);
+        }
+    }
+
+    fn remove(&mut self, addr: SocketAddr) {
+        self.dirty.retain(|a| *a != addr);
+    }
+
+    fn take(&mut self) -> Vec<SocketAddr> {
+        std::mem::take(&mut self.dirty)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.dirty.is_empty()
+    }
+}
+
+/// Group one tick's movement snapshots into ONE batch
+/// per recipient: every spawned recipient in the actor's
+/// dimension gets every other actor's packet, in actor
+/// order, sharing the one `Arc` allocation per actor.
+/// This replaces one single-packet batch (one channel
+/// send, one RakNet reliable-ordered frame-set, one
+/// datagram) per actor/recipient/input with one batch
+/// per recipient per tick; the packets inside keep
+/// their relative order and the batch joins the
+/// session's existing FIFO, so reliable ordering
+/// against chat/combat/control queued before or after
+/// the flush is unchanged.
+fn movement_batches(
+    actors: &[(SocketAddr, i32, SharedPacket)],
+    recipients: &[(SocketAddr, i32, bool)],
+) -> Vec<(SocketAddr, Vec<SharedPacket>)> {
+    let mut out = Vec::new();
+    for &(addr, dim, spawned) in recipients {
+        if !spawned {
+            continue;
+        }
+        let packets: Vec<SharedPacket> = actors
+            .iter()
+            .filter(|(actor, actor_dim, _)| {
+                *actor != addr && *actor_dim == dim
+            })
+            .map(|(_, _, packet)| packet.clone())
+            .collect();
+        if !packets.is_empty() {
+            out.push((addr, packets));
+        }
+    }
+    out
 }
 
 fn queue_outbound(
@@ -6171,6 +6398,46 @@ fn take_next_outbound_windowed(
             None => false,
         }
     };
+    // Skin priority: a gate-ready skin heavy (PlayerList
+    // ADD / PlayerSkin) jumps queued big heavies -- model
+    // visibility must not wait behind the join burst
+    // (17-25s modelless in the two-client probe). It
+    // never jumps a critical batch (spawn/StartGame/
+    // ChangeDimension/Disconnect) or a control entry,
+    // and skin heavies keep FIFO among themselves.
+    for i in 0..pending.len() {
+        let Outbound::Batch(packets) = &pending[i] else {
+            continue;
+        };
+        let skin_only = !batch_has_heavy_kind(
+            packets, HeavyPacket::Big)
+            && (batch_has_heavy_kind(
+                    packets, HeavyPacket::PlayerListAdd)
+                || batch_has_heavy_kind(
+                    packets, HeavyPacket::PlayerSkin));
+        if !skin_only {
+            continue;
+        }
+        let blocked = pending.iter().enumerate().any(
+            |(j, entry)| {
+                if j == i {
+                    return false;
+                }
+                match entry {
+                    Outbound::Close
+                    | Outbound::SetCompression(_) => true,
+                    Outbound::Batch(p) => {
+                        batch_blocks_heavy(
+                            p, packets, gate.spawn_sent_at)
+                    }
+                }
+            },
+        );
+        if !blocked && gate.is_ready_for(packets, now) {
+            return pending.remove(i);
+        }
+        break; // first skin heavy not ready: FIFO among skins
+    }
     for i in 0..pending.len() {
         match &pending[i] {
             Outbound::Batch(packets)
@@ -7194,6 +7461,50 @@ fn slots_from_records(
         .collect()
 }
 
+/// Identity of one mob-AI block grid: dimension, geometry
+/// (origin/size) and a revision per chunk column covering
+/// it. A column revision is (cached-chunk identity, world
+/// epoch, per-chunk edit version): chunk load/evict changes
+/// the identity (uncached columns read as air in the grid,
+/// exactly as before), `apply_config` bumps the epoch, and
+/// every `set_block`/`set_biome_override` bumps the edit
+/// version. Equal keys therefore mean the sidecar's cached
+/// grid is byte-identical to a rebuild -- including the
+/// unknown-runtime and uncached-chunk cells, which keep
+/// reading as air exactly as the builder emits them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BedrockGridKey {
+    dimension: i32,
+    origin: [i32; 3],
+    size: [usize; 3],
+    columns: Vec<(Option<usize>, u64, u64)>,
+}
+
+/// The last grid handed to the mob-AI sidecar for a
+/// dimension, and the tick it was handed over (rebuild
+/// throttle: at most one rebuild per 6 ticks per
+/// dimension, the old fixed cadence as a ceiling -- edits
+/// in a bedwars bridge fight coalesce instead of forcing
+/// a full grid rebuild + resend every tick).
+struct BedrockGridSent {
+    key: BedrockGridKey,
+    tick: u64,
+}
+
+/// Reusable build buffers for one dimension's grid, kept
+/// across rebuilds so a rebuild does not reallocate the
+/// ~164k-cell vector, palette, palette index or column
+/// table. `columns` is cleared before it is stored back:
+/// holding the chunk Arcs would keep evicted chunks alive
+/// and force `Arc::make_mut` clones on block edits.
+#[derive(Default)]
+struct BedrockGridScratch {
+    cells: Vec<u16>,
+    palette: Vec<(String, u32)>,
+    palette_by_runtime: HashMap<i32, u16>,
+    columns: Vec<Option<Arc<ChunkData>>>,
+}
+
 struct Game {
     shared: Arc<Shared>,
     world: Arc<World>,
@@ -7295,6 +7606,12 @@ struct Game {
     /// Block-update production counter for the periodic
     /// [net] queue log (coalesced entries flushed).
     block_updates_flushed: std::cell::Cell<u64>,
+    /// Players whose non-forced movement is dirty this
+    /// tick, flushed once per tick as one batch per
+    /// recipient (see `flush_movement`). Forced movement
+    /// (teleport / correction / dismount / piston /
+    /// rotation sync) never waits here.
+    movement_coalescer: MovementCoalescer,
     /// Primed TNT: (explode tick, pos, dim). Fuse 80t, power 4.
     storage_data: Vec<(String, Vec<(String, String)>)>,
     /// Named `/random` sequences (velors-items owner).
@@ -7323,6 +7640,14 @@ struct Game {
     #[allow(dead_code)]
     started: Instant,
     last_mob_move: HashMap<i64, (u64, [f64; 3])>,
+    /// Mob-AI block grids the sidecar is believed to cache,
+    /// per dimension (see `BedrockGridKey`). Cleared on any
+    /// sidecar error: a restarted sidecar starts with an
+    /// empty grid cache, so the next tick must resend.
+    bedrock_grid_sent: HashMap<i32, BedrockGridSent>,
+    /// Per-dimension grid build buffers, reused across
+    /// rebuilds (see `BedrockGridScratch`).
+    bedrock_grid_scratch: HashMap<i32, BedrockGridScratch>,
     /// Dedicated entity-tick pool (entity-threads).
     entity_pool: Option<Arc<rayon::ThreadPool>>,
     last_autosave: Instant,
@@ -7347,6 +7672,10 @@ struct Game {
     /// collide with each other or with command boss bars (which
     /// reuse the recipient's runtime id).
     plugin_boss_ids: HashMap<String, i64>,
+    /// Per-player plugin sidebars: "<plugin>:<player-lower>"
+    /// -> (title, holder lines last sent) for diffing.
+    plugin_sidebars: HashMap<String, (String, Vec<String>)>,
+    plugin_ai_registry_len: usize,
     /// Block-tick engine (0.7.0): scheduled/neighbour/random ticks,
     /// fluids, fire, gravity, growth. Wired in `tick_block_engines`.
     block_tick: BlockTickEngine,
@@ -9172,6 +9501,7 @@ impl Game {
             pending_block_updates:
                 std::cell::RefCell::new(HashMap::new()),
             block_updates_flushed: std::cell::Cell::new(0),
+            movement_coalescer: MovementCoalescer::default(),
             storage_data: Vec::new(),
             random_sequences: Default::default(),
             tick_rate: cfg.tick_rate,
@@ -9190,6 +9520,8 @@ impl Game {
             rng: entities::Rng::new(0x5eed_2026_1214),
             started: Instant::now(),
             last_mob_move: HashMap::new(),
+            bedrock_grid_sent: HashMap::new(),
+            bedrock_grid_scratch: HashMap::new(),
             entity_pool,
             last_autosave: Instant::now(),
             snapshot_writer: None,
@@ -9197,6 +9529,8 @@ impl Game {
             plugins,
             plugins_any: false,
             plugin_boss_ids: HashMap::new(),
+            plugin_sidebars: HashMap::new(),
+            plugin_ai_registry_len: 0,
             containers: loaded_containers,
             loot_provenance: loaded_loot_provenance,
             open_containers: HashMap::new(),
@@ -9520,6 +9854,13 @@ impl Game {
                     "health": m.health,
                     "max_health": m.max_health,
                     "baby": m.baby,
+                    "ai": m.ai_json(),
+                    "target": match m.target {
+                        Some(entities::TargetRef::Player(id))
+                        | Some(entities::TargetRef::Mob(id)) =>
+                            json!(id),
+                        None => Json::Null,
+                    },
                     // 072-wave2-C: entity.effects feed. Mobs
                     // carry no general effect map yet (only
                     // weakness_ticks) — feed what exists.
@@ -9662,6 +10003,213 @@ impl Game {
     /// Loops until the queue is empty (actions can queue more
     /// actions, e.g. console dispatch or entity.damage events),
     /// capped so a plugin cannot livelock the tick thread.
+    /// Apply a resolved plugin-AI spec (plugins.rs
+    /// `resolve_ai_spec`) to a live mob. The tag form persists
+    /// with the mob, so a registered/donor/none AI re-attaches
+    /// after a restart once the plugin registers again (inline
+    /// profiles have no tag and are session-only, documented).
+    fn apply_ai_resolved(mob: &mut Mob, resolved: &Json) {
+        let mode = resolved.get("mode")
+            .and_then(|m| m.as_str()).unwrap_or("own");
+        mob.tags.retain(|t| !t.starts_with("velors:plugin_ai="));
+        let tag = resolved.get("tag")
+            .and_then(|t| t.as_str()).unwrap_or("");
+        if !tag.is_empty() {
+            mob.tags.insert(tag.to_string());
+        }
+        match mode {
+            "none" => mob.set_plugin_ai(
+                entities::AiOwner::None, None),
+            "plugin" => {
+                let profile = resolved.get("profile")
+                    .and_then(|p| {
+                        let name = p.get("name")
+                            .and_then(|n| n.as_str())
+                            .unwrap_or("inline");
+                        entities::PluginAiProfile::from_json(
+                            name, p).ok()
+                    });
+                match profile {
+                    Some(p) => mob.set_plugin_ai(
+                        entities::AiOwner::Plugin,
+                        Some(std::sync::Arc::new(p))),
+                    None => log_line(
+                        "[plugins] ai profile failed to parse \
+                         at apply time (mob keeps own AI)"
+                            .to_string()),
+                }
+            }
+            _ => mob.set_plugin_ai(
+                entities::AiOwner::Java, None),
+        }
+    }
+
+    /// Re-attach plugin AI from persisted tags after load /
+    /// plugin (re)registration. Cheap gate: only mobs carrying
+    /// the tag and not already plugin/none-owned are touched.
+    fn restore_plugin_ai(&mut self) {
+        if !self.plugins_any {
+            return;
+        }
+        for dim in self.dims.iter_mut() {
+            for mob in dim.mobs.iter_mut() {
+                if matches!(mob.ai_owner,
+                            entities::AiOwner::Plugin
+                            | entities::AiOwner::None)
+                {
+                    continue;
+                }
+                let Some(tag) = mob.tags.iter()
+                    .find(|t| t.starts_with("velors:plugin_ai="))
+                    .cloned()
+                else {
+                    continue;
+                };
+                let spec = tag.trim_start_matches(
+                    "velors:plugin_ai=");
+                if spec == "none" {
+                    mob.set_plugin_ai(
+                        entities::AiOwner::None, None);
+                } else if let Some(donor) =
+                    spec.strip_prefix("vanilla:")
+                {
+                    if let Some(p) =
+                        entities::PluginAiProfile::donor(donor)
+                    {
+                        mob.set_plugin_ai(
+                            entities::AiOwner::Plugin,
+                            Some(std::sync::Arc::new(p)));
+                    }
+                } else if let Some((plugin, name)) =
+                    spec.split_once('/')
+                {
+                    if let Some(p) =
+                        self.plugins.ai_profile(plugin, name)
+                    {
+                        mob.set_plugin_ai(
+                            entities::AiOwner::Plugin, Some(p));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Per-player plugin sidebar: SetDisplayObjective +
+    /// SetScore to that one player only, diffed against the
+    /// last lines sent so a 1 Hz refresh costs only changed
+    /// entries and never flickers. Objective name is
+    /// namespaced per plugin+player; the title is the display
+    /// name the client shows.
+    fn apply_plugin_sidebar(&mut self, action: &Json,
+                            clear: bool) {
+        let plugin = action.get("plugin")
+            .and_then(|p| p.as_str()).unwrap_or("plugin");
+        let Some(addr) = action.get("player")
+            .and_then(|p| self.addr_by_plugin_ref(p))
+        else {
+            return;
+        };
+        let player_name = match self.players.get(&addr) {
+            Some(p) => p.username().to_string(),
+            None => return,
+        };
+        let key = format!("{}:{}", plugin,
+                          player_name.to_lowercase());
+        // Objective names: alnum/._- only, bounded.
+        let objective: String = format!("velors_sb_{}", key)
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric()
+                     || "._-".contains(c) { c } else { '_' })
+            .take(64)
+            .collect();
+        if clear {
+            self.plugin_sidebars.remove(&key);
+            if let Some(p) = self.players.get(&addr) {
+                p.send_packet(remove_objective_packet(&objective));
+            }
+            return;
+        }
+        let title = action.get("title")
+            .and_then(|t| t.as_str()).unwrap_or("")
+            .to_string();
+        let lines: Vec<String> = action.get("lines")
+            .and_then(|l| l.as_array())
+            .map(|a| a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect())
+            .unwrap_or_default();
+        let prev = self.plugin_sidebars.get(&key).cloned();
+        let title_changed = prev.as_ref()
+            .map(|(t, _)| t != &title).unwrap_or(true);
+        let prev_lines: Vec<String> = prev
+            .map(|(_, l)| l).unwrap_or_default();
+        // Duplicate line text collapses in Bedrock (same
+        // holder); pad repeats with invisible colour-code
+        // suffixes so every line renders (PM scoreboard libs
+        // do the same trick).
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let holders: Vec<String> = lines.iter().map(|l| {
+            let n = seen.entry(l.clone()).or_insert(0);
+            let holder = if *n == 0 {
+                l.clone()
+            } else {
+                format!("{}{}", l, "§r".repeat(*n))
+            };
+            *n += 1;
+            holder
+        }).collect();
+        let mut packets: Vec<Vec<u8>> = Vec::new();
+        if title_changed {
+            packets.push(set_display_objective_packet(
+                "sidebar", &objective, &title, "dummy", 0));
+        }
+        let total = holders.len() as i32;
+        let mut entries: Vec<ScoreEntry> = Vec::new();
+        for (i, holder) in holders.iter().enumerate() {
+            let score = total - i as i32;
+            let unchanged = prev_lines.get(i)
+                .map(|old| old == holder).unwrap_or(false)
+                && prev_lines.len() == holders.len();
+            if !unchanged {
+                entries.push(ScoreEntry {
+                    scoreboard_id: self.scoreboard_id(
+                        &objective, holder),
+                    objective: objective.clone(),
+                    score,
+                    entry_type: 3,
+                    value: ScoreValue::Name(holder.clone()),
+                });
+            }
+        }
+        // Remove stale holders from a longer previous sidebar.
+        let mut removals: Vec<ScoreEntry> = Vec::new();
+        for old in &prev_lines {
+            if !holders.contains(old) {
+                removals.push(ScoreEntry {
+                    scoreboard_id: self.scoreboard_id(
+                        &objective, old),
+                    objective: objective.clone(),
+                    score: 0,
+                    entry_type: 3,
+                    value: ScoreValue::Name(old.clone()),
+                });
+            }
+        }
+        if !entries.is_empty() {
+            packets.push(set_score_packet(&entries, false));
+        }
+        if !removals.is_empty() {
+            packets.push(set_score_packet(&removals, true));
+        }
+        self.plugin_sidebars.insert(
+            key, (title, holders));
+        if let Some(p) = self.players.get(&addr) {
+            for pkt in packets {
+                p.send_packet(pkt);
+            }
+        }
+    }
+
     fn apply_plugin_actions(&mut self) {
         let mut rounds = 0;
         loop {
@@ -9821,11 +10369,8 @@ impl Game {
                         .and_then(|w| w.as_str()).unwrap_or("clear")
                         .to_string();
                     if self.config().weather_enabled {
-                        self.weather = weather;
+                        self.set_weather_broadcast(&weather);
                         self.last_weather_change = self.total_ticks;
-                        // Same limit as /weather: server weather
-                        // state changes (mob logic, StartGame for
-                        // joiners); no LevelEvent visual yet.
                     } else {
                         log_line("[plugins] world.set_weather refused: \
                                   weather-enabled=false");
@@ -9969,9 +10514,42 @@ impl Game {
                         // spawn_mob fires entity.spawn before/after,
                         // so plugins can still cancel their own
                         // (or another plugin's) spawn.
-                        self.spawn_mob(
+                        let spawned = self.spawn_mob(
                             &short, position, dim, false, baby, size,
                             persistent);
+                        if spawned != 0 {
+                            let name = action.get("name")
+                                .and_then(|n| n.as_str())
+                                .map(str::to_string);
+                            let health = action.get("health")
+                                .and_then(|h| h.as_f64());
+                            let ai = action.get("ai_resolved")
+                                .cloned();
+                            if let Some(mob) = self.dims
+                                [dim_idx(dim)]
+                                .find_mob_mut(spawned)
+                            {
+                                if let Some(name) = name {
+                                    if !name.is_empty() {
+                                        mob.custom_name = Some(name);
+                                    }
+                                }
+                                if let Some(h) = health {
+                                    if h > 0.0 {
+                                        mob.max_health =
+                                            mob.max_health.max(h);
+                                        mob.health = h;
+                                    }
+                                }
+                                if let Some(ai) = &ai {
+                                    Self::apply_ai_resolved(
+                                        mob, ai);
+                                }
+                            }
+                            if ai.is_some() {
+                                self.sync_mob_visibility(dim);
+                            }
+                        }
                     }
                 }
                 "entity.remove" => {
@@ -10250,6 +10828,79 @@ impl Game {
                         }
                         self.send_plugin_bossbar(
                             &bar_key, if is_new { 0 } else { 1 });
+                    }
+                }
+                "entity.set_ai" => {
+                    let id = action.get("id")
+                        .or_else(|| action.get("entity"))
+                        .and_then(|v| v.as_i64()
+                            .or_else(|| v.get("id")
+                                .and_then(|i| i.as_i64())));
+                    if let (Some(id), Some(ai)) =
+                        (id, action.get("ai_resolved"))
+                    {
+                        let mut found = false;
+                        for dim in 0..3 {
+                            if let Some(mob) = self.dims
+                                [dim_idx(dim)].find_mob_mut(id)
+                            {
+                                Self::apply_ai_resolved(mob, ai);
+                                found = true;
+                                break;
+                            }
+                        }
+                        if !found {
+                            log_line(format!(
+                                "[plugins] entity.set_ai: no mob {}",
+                                id));
+                        }
+                    }
+                }
+                "ui.sidebar" => {
+                    self.apply_plugin_sidebar(action, false);
+                }
+                "ui.clear_sidebar" => {
+                    self.apply_plugin_sidebar(action, true);
+                }
+                "ui.custom" | "ui.clear_custom" => {
+                    // JSON-UI data channel: SetTitle JSON
+                    // actionbar (type 8) carrying a versioned
+                    // namespaced payload the resource pack's
+                    // hud_screen binds to. Clear = empty payload.
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let payload = if kind == "ui.clear_custom" {
+                            String::new()
+                        } else {
+                            let screen = action.get("screen")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("");
+                            let data = action.get("data")
+                                .cloned().unwrap_or_else(|| json!({}));
+                            json!({"rawtext": [{"text":
+                                format!("velors-ui:1:{}:{}",
+                                        screen, data)}]})
+                                .to_string()
+                        };
+                        if let Some(p) = self.players.get(&addr) {
+                            p.send_packet(set_title_packet(
+                                8, &payload, 0, 0, 0));
+                        }
+                    }
+                }
+                "player.send_toast" => {
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let title = action.get("title")
+                            .and_then(|t| t.as_str()).unwrap_or("");
+                        let message = action.get("message")
+                            .and_then(|m| m.as_str()).unwrap_or("");
+                        if let Some(p) = self.players.get(&addr) {
+                            p.send_packet(toast_request_packet(
+                                title, message));
+                        }
                     }
                 }
                 "command.dispatch" => {
@@ -11779,6 +12430,7 @@ impl Game {
             spawnpoint: player.spawnpoint.map(|p| (
                 [p.0 as f64, p.1 as f64, p.2 as f64],
                 player.spawnpoint_dimension)),
+            spawnpoint_kind: player.spawnpoint_kind,
             dimension_positions,
             effects,
             tags,
@@ -12074,6 +12726,7 @@ impl Game {
                 p[0] as f32, p[1] as f32, p[2] as f32));
             player.spawnpoint_dimension = record.spawnpoint
                 .map(|(_, d)| d.clamp(0, 2)).unwrap_or(0);
+            player.spawnpoint_kind = record.spawnpoint_kind;
             player.dimension_positions = record.dimension_positions
                 .iter().map(|(d, p)| ((*d).clamp(0, 2), (
                     p[0] as f32, p[1] as f32, p[2] as f32))).collect();
@@ -14110,9 +14763,10 @@ impl Game {
     /// LevelEvent broadcast: the audience rule is owned by
     /// `velors_gameplay::lan::level_event_exclude` (Velors
     /// `ServerLevel.levelEvent` harmonized to Bedrock ids) — included
-    /// effects (composter fill, bonemeal sparkle, totem) reach the
-    /// acting player, locally-predicted ones (destroy/punch particles,
-    /// block cracking) leave them out. `acting: None` for hopper /
+    /// effects (composter fill, bonemeal sparkle, totem, and the
+    /// mining destroy/punch/cracking ids) reach the acting
+    /// player; they are server-initiated on Bedrock, not
+    /// client-predicted. `acting: None` for hopper /
     /// dispenser sources excludes nobody. Call sites must not
     /// hard-code an exclusion again.
     fn broadcast_level_event(
@@ -14126,6 +14780,25 @@ impl Game {
         self.broadcast(
             level_event_packet(event, pos, data),
             velors_gameplay::lan::level_event_exclude(event, acting, false),
+            Some(dimension),
+        );
+    }
+
+    /// LevelSoundEvent to everyone spawned in the dimension,
+    /// acting player included (PocketMine addSound sends to
+    /// chunk viewers, breaker/placer among them). Extra data
+    /// carries the block runtime id for HIT/PLACE.
+    fn broadcast_level_sound(
+        &self,
+        sound_type: u32,
+        pos: (f32, f32, f32),
+        extra_data: i32,
+        dimension: i32,
+    ) {
+        self.broadcast(
+            crate::animations::level_sound_event_packet(
+                sound_type, pos, extra_data, "", false),
+            None,
             Some(dimension),
         );
     }
@@ -14146,31 +14819,113 @@ impl Game {
         }
     }
 
+    /// Is this player's movement since the last broadcast
+    /// below the send threshold (<=1cm and <=1 degree)?
+    fn movement_below_threshold(player: &Player) -> bool {
+        let pos = player.state.position;
+        let rot = (player.state.yaw, player.state.pitch);
+        if let (Some(last_pos), Some(last_rot)) =
+            (player.last_broadcast_pos, player.last_broadcast_rot)
+        {
+            let delta = dist3(pos, last_pos);
+            let angle =
+                (rot.0 - last_rot.0).abs() + (rot.1 - last_rot.1).abs();
+            if delta * delta <= 0.0001 && angle <= 1.0 {
+                return true;
+            }
+        }
+        false
+    }
+
     fn broadcast_movement(&mut self, addr: SocketAddr, force: bool) {
+        if !force {
+            // Coalesce: mark dirty and let flush_movement
+            // send the latest snapshot once this tick, in
+            // one batch per recipient. Auth input arrives
+            // per player at 20Hz between ticks; sending
+            // each one immediately was one single-packet
+            // reliable batch per actor/recipient/input
+            // (25 players = 480 batches/s/recipient),
+            // which outran the session tasks' drain rate
+            // and queued chat seconds behind stale
+            // movement at low CPU (flat active-25 bench:
+            // chat 4.8s at 21% CPU). The threshold check
+            // runs again at flush, so an actor who moved
+            // out and back within the tick sends nothing.
+            let Some(player) = self.players.get(&addr) else {
+                return;
+            };
+            if Self::movement_below_threshold(player) {
+                return;
+            }
+            self.movement_coalescer.mark(addr);
+            return;
+        }
+        // Forced movement (teleport / correction /
+        // dismount / piston / rotation sync) is never
+        // coalesced or delayed, and it supersedes any
+        // dirty snapshot queued earlier this tick.
+        self.movement_coalescer.remove(addr);
         let (packet, dim) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
             };
-            let pos = player.state.position;
-            let rot = (player.state.yaw, player.state.pitch);
-            if !force {
-                if let (Some(last_pos), Some(last_rot)) =
-                    (player.last_broadcast_pos, player.last_broadcast_rot)
-                {
-                    let delta = dist3(pos, last_pos);
-                    let angle =
-                        (rot.0 - last_rot.0).abs() + (rot.1 - last_rot.1).abs();
-                    if delta * delta <= 0.0001 && angle <= 1.0 {
-                        return;
-                    }
-                }
-            }
-            player.last_broadcast_pos = Some(pos);
-            player.last_broadcast_rot = Some(rot);
+            player.last_broadcast_pos = Some(player.state.position);
+            player.last_broadcast_rot =
+                Some((player.state.yaw, player.state.pitch));
             player.sync_state();
             (move_actor_absolute_packet(&player.state), player.dimension)
         };
         self.broadcast(packet, Some(addr), Some(dim));
+    }
+
+    /// Flush this tick's coalesced movement: build each
+    /// dirty actor's snapshot from its current state
+    /// (latest wins, threshold rechecked) and send ONE
+    /// batch per recipient containing every actor that
+    /// recipient can see. Called once per tick from
+    /// tick_sessions, after tick_world and the idle
+    /// physics step, so it also runs while the world
+    /// tick is frozen. Batches enter each session's
+    /// existing outbound FIFO at flush time; nothing
+    /// already queued is reordered.
+    fn flush_movement(&mut self) {
+        if self.movement_coalescer.is_empty() {
+            return;
+        }
+        let dirty = self.movement_coalescer.take();
+        let mut actors: Vec<(SocketAddr, i32, SharedPacket)> =
+            Vec::with_capacity(dirty.len());
+        for addr in dirty {
+            let Some(player) = self.players.get_mut(&addr) else {
+                continue;
+            };
+            if Self::movement_below_threshold(player) {
+                continue;
+            }
+            player.last_broadcast_pos = Some(player.state.position);
+            player.last_broadcast_rot =
+                Some((player.state.yaw, player.state.pitch));
+            player.sync_state();
+            actors.push((
+                addr,
+                player.dimension,
+                Arc::from(move_actor_absolute_packet(&player.state)),
+            ));
+        }
+        if actors.is_empty() {
+            return;
+        }
+        let recipients: Vec<(SocketAddr, i32, bool)> = self
+            .players
+            .values()
+            .map(|p| (p.addr, p.dimension, p.spawned))
+            .collect();
+        for (addr, packets) in movement_batches(&actors, &recipients) {
+            if let Some(player) = self.players.get(&addr) {
+                player.send_batch_shared(packets);
+            }
+        }
     }
 
     // -- game packet dispatch (Python handle_game_packet) -------------------
@@ -14509,11 +15264,24 @@ impl Game {
             PK_RESPAWN => self.handle_respawn(addr, payload),
             PK_INTERACT => {
                 if let Ok(interact) = parse_interact(payload) {
-                    let is_self = self
-                        .players
-                        .get(&addr)
-                        .map(|p| interact.target_runtime_id == p.runtime_id() as u64)
-                        .unwrap_or(false);
+                    // OpenInventory (6): the real client sends an
+                    // EMPTY target runtime id (gophertunnel
+                    // interact.go: "empty for
+                    // InteractActionOpenInventory"). Requiring
+                    // target == self meant ContainerOpen was
+                    // never sent: the first open was only the
+                    // client's local prediction and later opens
+                    // desynced and did nothing. Accept empty
+                    // (0) as well as self for older clients.
+                    let is_self = interact.target_runtime_id == 0
+                        || self
+                            .players
+                            .get(&addr)
+                            .map(|p| {
+                                interact.target_runtime_id
+                                    == p.runtime_id() as u64
+                            })
+                            .unwrap_or(false);
                     if interact.action == 6 && is_self {
                         self.open_main_inventory(addr);
                     } else if interact.action == 3 {
@@ -14738,7 +15506,16 @@ impl Game {
             self.disconnect(addr, &format!("You are banned from this server: {}", reason));
             return;
         }
-        if let Some(reason) = self.ip_bans.get(&addr.ip().to_string()).cloned() {
+        // Behind WaterdogPE every player shares the
+        // proxy's address; the forwarded Waterdog_IP is
+        // the real one. Check both so an IP ban still
+        // bites through the proxy (and a banned proxy
+        // address still refuses everyone, as before).
+        let forwarded_ip = info.waterdog_ip.clone();
+        if let Some(reason) = self.ip_bans.get(&addr.ip().to_string()).cloned()
+            .or_else(|| forwarded_ip.as_ref()
+                .and_then(|ip| self.ip_bans.get(ip).cloned()))
+        {
             self.disconnect(
                 addr,
                 &format!("Your IP address is banned from this server: {}", reason),
@@ -14796,6 +15573,8 @@ impl Game {
                                .map(|b| format!("{:02x}", b))
                                .collect::<String>()},
                 "address": addr.to_string(),
+                "waterdog_ip": info.waterdog_ip.clone(),
+                "waterdog_xuid": info.waterdog_xuid.clone(),
                 "kick_message": "Kicked by a plugin",
             }));
             if ev.get("cancelled").and_then(|c| c.as_bool()).unwrap_or(false) {
@@ -14810,6 +15589,8 @@ impl Game {
         self.fire_plugin_after("player.login", json!({
             "player": {"name": info.username.clone()},
             "address": addr.to_string(),
+            "waterdog_ip": info.waterdog_ip.clone(),
+            "waterdog_xuid": info.waterdog_xuid.clone(),
         }));
         // Only real ops: listed in ops.txt, or every player
         // when the operator explicitly opted into
@@ -14864,7 +15645,14 @@ impl Game {
         let Some(player) = self.players.get_mut(&addr) else {
             return;
         };
-        log_line(format!("[+] {} logging in (offline mode) skin: {}", player.username(), skin_summary(&player.state.skin)));
+        log_line(format!("[+] {} logging in (offline mode{}) skin: {}", player.username(),
+            match (&forwarded_ip, &info.waterdog_xuid) {
+                (Some(ip), Some(xuid)) => format!(", via WaterdogPE ip={ip} xuid={xuid}"),
+                (Some(ip), None) => format!(", via WaterdogPE ip={ip}"),
+                (None, Some(xuid)) => format!(", via WaterdogPE xuid={xuid}"),
+                (None, None) => String::new(),
+            },
+            skin_summary(&player.state.skin)));
         player.send_packet(play_status_packet(0)); // LOGIN_SUCCESS
         // ResourcePacksInfo in the client's own protocol shape
         // (native delegates to the existing encoder unchanged).
@@ -17769,10 +18557,14 @@ impl Game {
             player.last_fall_damage = 0;
             let dist_prev = dist3(client_feet, prev_pos);
             let dist_pred = dist3(client_feet, predicted);
+            // Fall peak only from an accepted client position;
+            // predicted/corrected positions must not raise it.
+            let mut accepted_client = false;
             if player.force_move_sync {
                 if dist_pred <= 1.0 {
                     player.force_move_sync = false;
                     player.state.position = client_feet;
+                    accepted_client = true;
                 } else {
                     player.state.position = predicted;
                 }
@@ -17802,6 +18594,7 @@ impl Game {
                     (client_feet.2 - prev_pos.2).clamp(-4.0, 4.0),
                 );
                 player.state.position = client_feet;
+                accepted_client = true;
                 player.state.on_ground = player.on_ground_at_state_aware(&*world, client_feet)
                     && player.state.velocity.1 <= 0.01;
                 if player.state.on_ground {
@@ -17810,9 +18603,12 @@ impl Game {
             }
             // Fall tracking from the accepted client position too
             // (0.7.0): peak-Y observe, idempotent after landing.
-            player.observe_authoritative_position(
-                &*world, player.state.position,
-                player.state.on_ground);
+            // Predicted/corrected positions may queue a landing
+            // but never raise the peak.
+            let pos = player.state.position;
+            let grounded = player.state.on_ground;
+            player.observe_position(
+                &*world, pos, grounded, accepted_client);
             if fall > 0 && player.last_fall_damage == 0 {
                 // Applied after releasing the player borrow below.
                 player.last_fall_damage = fall;
@@ -21330,6 +22126,20 @@ impl Game {
             player.pending_open_inventory = true;
             return;
         }
+        if player.current_window_id.is_some()
+            && player.current_window_type == WINDOW_TYPE_INVENTORY
+        {
+            // Client asked to open while we think the inventory
+            // is already open: its close was lost/desynced.
+            // Resend ContainerOpen immediately instead of a
+            // close+ack round-trip that can stick and make
+            // this press do nothing.
+            let window_id = player.current_window_id.unwrap();
+            let pkt = container_open_packet(
+                window_id, WINDOW_TYPE_INVENTORY, player.runtime_id());
+            player.send_packet(pkt);
+            return;
+        }
         if player.current_window_id.is_some() {
             // Close first; reopen after the close handshake acks.
             let window_id = player.current_window_id.take().unwrap();
@@ -21390,7 +22200,12 @@ impl Game {
                 container_close_packet(window_id, player.current_window_type, false);
             player.send_packet(pkt);
             let drops = player.inv.return_cursor_and_crafting();
-            let reopen = if player.pending_close_window_id == Some(window_id) {
+            // Any ContainerClose while a server-initiated close
+            // is pending is that close's ack, even if the
+            // client echoes a different window id (0/255):
+            // requiring an exact match left pending_open stuck
+            // until the 1s timeout and swallowed the press.
+            let reopen = if player.pending_close_window_id.is_some() {
                 player.pending_close_window_id = None;
                 std::mem::take(&mut player.pending_open_inventory)
             } else {
@@ -23716,6 +24531,8 @@ enum RawStackAction {
     Grindstone { recipe_id: u64, cost: i64 },
     /// 17 loom
     Loom { pattern: String },
+    /// 10 beacon_payment
+    BeaconPayment { primary: i64, secondary: i64 },
     #[allow(dead_code)]
     Other { raw_type: u8 },
 }
@@ -23735,6 +24552,7 @@ impl RawStackRequest {
                 | RawStackAction::CraftRecipeAuto { .. }
                 | RawStackAction::CraftOptional { .. }
                 | RawStackAction::Grindstone { .. }
+                | RawStackAction::BeaconPayment { .. }
                 | RawStackAction::Loom { .. }))
     }
     /// Destination the client expects the result in: last move
@@ -23827,9 +24645,9 @@ fn raw_stack_action(r: &mut Reader) -> Option<RawStackAction> {
         }
         9 | 18 => RawStackAction::Other { raw_type },
         10 => {
-            r.varint()?;
-            r.varint()?;
-            RawStackAction::Other { raw_type }
+            let primary = r.varint()?;
+            let secondary = r.varint()?;
+            RawStackAction::BeaconPayment { primary, secondary }
         }
         11 => {
             r.varint()?;
@@ -24337,6 +25155,7 @@ impl Game {
             ContainerKind::Grindstone => &[50, 51, 52],
             ContainerKind::Loom => &[41, 42, 43, 44],
             ContainerKind::CartographyTable => &[55, 56, 57],
+            ContainerKind::Beacon => &[8],
             _ => &[],
         };
         for id in input_ids {
@@ -24628,6 +25447,39 @@ impl Game {
                     self.send_output_nbt_slot(addr, dst, &stack,
                                               &output.side);
                 }
+                true
+            }
+            (RawStackAction::BeaconPayment {
+                primary, secondary },
+             ContainerKind::Beacon) => {
+                let levels = self.beacon_pyramid_levels(
+                    open.pos);
+                if !containers::validate_beacon_selection(
+                    levels, *primary as i32,
+                    *secondary as i32)
+                {
+                    return fail(self);
+                }
+                let payment = self.container_get(&open, 0);
+                if !payment.as_ref().map(|p| {
+                    containers::is_beacon_payment(&p.name)
+                }).unwrap_or(false) {
+                    return fail(self);
+                }
+                self.consume_station_inputs(&open, [1, 0, 0]);
+                if let Some(entity) =
+                    self.containers.get_mut(&open.pos)
+                {
+                    entity.beacon_primary = *primary as i32;
+                    entity.beacon_secondary =
+                        *secondary as i32;
+                    entity.beacon_levels = levels;
+                }
+                let entry = self.stack_response_entry(
+                    addr, Some(&open), request.request_id, 0,
+                    &touched);
+                self.send_stack_response(addr, vec![entry]);
+                self.sync_container(addr);
                 true
             }
             (RawStackAction::Loom { pattern },
@@ -25060,7 +25912,7 @@ impl Game {
                 return;
             };
             let mut flags: i64 =
-                (1 << 14) | (1 << 35) | (1i64 << 48) | (1i64 << 49);
+                (1 << 14) | (1 << 15) | (1 << 35) | (1i64 << 48) | (1i64 << 49);
             if player.fire_ticks > 0 {
                 flags |= 1 << 0; // ON_FIRE
             }
@@ -27299,6 +28151,16 @@ impl Game {
                 data -= 1 << 32;
             }
             self.broadcast_level_event(LEVEL_EVENT_PARTICLE_PUNCH_BLOCK, (target.0 as f32, target.1 as f32, target.2 as f32), data, Some(addr), dim);
+            // Digging sound: PocketMine sends BlockPunchSound
+            // (LevelSoundEvent HIT, extra = block runtime)
+            // alongside the punch particles every 5 ticks;
+            // 2014 alone is silent on the client.
+            self.broadcast_level_sound(
+                crate::animations::sound_event::HIT,
+                centre,
+                runtime as i32,
+                dim,
+            );
             self.swing_arm(addr);
         }
     }
@@ -29228,6 +30090,7 @@ impl Game {
                                 pos.1 as f32 + 1.0,
                                 pos.2 as f32 + 0.5));
                             player.spawnpoint_dimension = dim;
+                            player.spawnpoint_kind = 1;
                         }
                         if is_night
                             && crate::player::can_sleep_at_time(
@@ -29694,6 +30557,7 @@ impl Game {
                             pos.0 as f32 + 0.5, pos.1 as f32 + 1.0,
                             pos.2 as f32 + 0.5));
                         player.spawnpoint_dimension = dim;
+                        player.spawnpoint_kind = 2;
                     }
                     self.send_text(addr, "Respawn point set");
                 } else if dim != 1
@@ -31583,6 +32447,13 @@ impl Game {
                 return false;
             }
             self.set_block_broadcast(target, dim, &original, runtime);
+            self.broadcast_level_sound(
+                crate::animations::sound_event::PLACE,
+                (target.0 as f32 + 0.5, target.1 as f32 + 0.5,
+                 target.2 as f32 + 0.5),
+                runtime as i32,
+                dim,
+            );
             if let Some((runtime_id, sneaking)) =
                 self.players.get(&addr)
                     .map(|p| (p.runtime_id(), p.state.sneaking))
@@ -31714,6 +32585,13 @@ impl Game {
             }
             self.set_block_broadcast(
                 cell.pos, dim, cell.name, runtime);
+            self.broadcast_level_sound(
+                crate::animations::sound_event::PLACE,
+                (cell.pos.0 as f32 + 0.5, cell.pos.1 as f32 + 0.5,
+                 cell.pos.2 as f32 + 0.5),
+                runtime as i32,
+                dim,
+            );
             if let Some((runtime_id, sneaking)) =
                 self.players.get(&addr)
                     .map(|p| (p.runtime_id(), p.state.sneaking))
@@ -32097,6 +32975,18 @@ impl Game {
         }
         let runtime = registry().runtime_id(&block_name, &states);
         self.set_block_broadcast(target, dim, &block_name, runtime);
+        if !fluid_bucket {
+            // PocketMine BlockPlaceSound (LevelSoundEvent
+            // PLACE, extra = placed block runtime); an
+            // UpdateBlock alone makes no sound.
+            self.broadcast_level_sound(
+                crate::animations::sound_event::PLACE,
+                (target.0 as f32 + 0.5, target.1 as f32 + 0.5,
+                 target.2 as f32 + 0.5),
+                runtime as i32,
+                dim,
+            );
+        }
         // Sculk: a just-placed listener/catalyst is
         // indexed immediately (not only learned on a
         // later changed-cell tick), then the placement
@@ -32683,8 +33573,16 @@ impl Game {
                     let already = self.players.get(&addr)
                         .map(|p| p.bow_draw_tick.is_some())
                         .unwrap_or(false);
-                    self.players.get_mut(&addr).unwrap().bow_draw_tick =
-                        Some(self.total_ticks);
+                    // A real client repeats ClickAir with
+                    // TriggerType::SimulationTick every tick
+                    // while the use button is held. Only the
+                    // first press starts the draw; resetting
+                    // the start tick on every repeat made the
+                    // release see drawn<3 and never shoot.
+                    if !already {
+                        self.players.get_mut(&addr).unwrap()
+                            .bow_draw_tick = Some(self.total_ticks);
+                    }
                     if already {
                         self.broadcast_pose(addr);
                     } else {
@@ -33157,6 +34055,17 @@ impl Game {
                     let hook = self.throw_projectile(addr, "minecraft:fishing_hook", 1.2, 0.0);
                     if hook == 0 {
                         return true; // plugin-cancelled launch
+                    }
+                    let lure = self.players.get(&addr)
+                        .map(|p| inventory::gameplay::enchant_level(
+                            &p.inv.held_enchantments(), "lure"))
+                        .unwrap_or(0);
+                    for dim_state in self.dims.iter_mut() {
+                        if let Some(proj) = dim_state.projectiles
+                            .iter_mut().find(|p| p.runtime_id == hook)
+                        {
+                            proj.fishing_lure = lure;
+                        }
                     }
                     self.players.get_mut(&addr).unwrap().fishing = Some(hook);
                     // BH wave2 EVENT_WIRING fishing cast
@@ -34316,33 +35225,41 @@ impl Game {
                     dim, Some(addr));
             }
             self.broadcast(remove_actor_packet(hook_id), None, Some(dim));
-            // Catch: simple loot table (Python _reel_fishing basics).
+            // Vanilla catch: fish/junk/treasure pools with
+            // Luck of the Sea, open-water treasure gate,
+            // jungle pool, 1..=6 XP, rod damage only on a
+            // successful catch.
+            let hx = hook.position[0].floor() as i32;
+            let hy = hook.position[1].floor() as i32;
+            let hz = hook.position[2].floor() as i32;
             let in_water = matches!(
-                self.world.block_name(
-                    hook.position[0].floor() as i32,
-                    hook.position[1].floor() as i32,
-                    hook.position[2].floor() as i32,
-                    dim,
-                )
-                .as_str(),
+                self.world.block_name(hx, hy, hz, dim).as_str(),
                 "minecraft:water" | "minecraft:flowing_water"
             );
-            if in_water && hook.catch_tick.map(|t| self.total_ticks >= t).unwrap_or(false) {
-                let loot = *self.rng.choice(&[
-                    "minecraft:cod",
-                    "minecraft:salmon",
-                    "minecraft:tropical_fish",
-                    "minecraft:pufferfish",
-                    "minecraft:leather_boots",
-                    "minecraft:stick",
-                    "minecraft:string",
-                    "minecraft:bone",
-                ]);
-                // BH wave2 player.fish: gate after loot roll,
-                // before spawn; cancel = no catch (hook
-                // removal + rod damage below still happen).
-                // catch rewrite honoured when it names an item.
-                let mut loot = loot.to_string();
+            let open_water = (-2..=2).all(|dx| (-2..=2).all(|dz| {
+                (-2..=2).all(|dy| matches!(
+                    self.world.block_name(
+                        hx + dx, hy + dy, hz + dz, dim).as_str(),
+                    "minecraft:water" | "minecraft:flowing_water"
+                        | "minecraft:air" | "minecraft:lily_pad"
+                ))
+            }));
+            if in_water && hook.catch_tick
+                .map(|t| self.total_ticks >= t).unwrap_or(false)
+            {
+                let luck = self.players.get(&addr)
+                    .map(|p| inventory::gameplay::enchant_level(
+                        &p.inv.held_enchantments(),
+                        "luck_of_the_sea"))
+                    .unwrap_or(0);
+                let jungle = dim == 0 && matches!(
+                    self.world.biome_at(hx, hz, dim),
+                    21 | 22 | 23 | 48 | 49);
+                let catch = inventory::gameplay::fishing_catch(
+                    self.rng.f64(), self.rng.f64(),
+                    luck, jungle, open_water);
+                let xp = self.rng.randint(1, 6);
+                let mut loot = catch.item.to_string();
                 if self.plugins.has_listeners(
                     "player.fish", "before")
                 {
@@ -34351,40 +35268,92 @@ impl Game {
                             "player": self.plugin_player_json(addr),
                             "state": "caught",
                             "catch": loot,
-                            "xp": 0,
+                            "category": catch.category,
+                            "xp": xp,
                             "hook_position": {
                                 "x": hook.position[0],
                                 "y": hook.position[1],
                                 "z": hook.position[2]},
                         })) else {
-                        self.damage_held(addr, 1);
                         return;
                     };
                     loot = crate::plugins::event_outcome(
                         "player.fish", &ev)
                         .str_or("catch", &loot).to_string();
                 }
-                let player_pos = self.players.get(&addr).unwrap().state.position;
+                // Materialise enchant/damage intent through
+                // the same loot adapter chest loot uses, so
+                // treasure gear/book carry real enchants and
+                // junk gear is damaged, with side data
+                // registered for pickup.
+                let rewritten = loot != catch.item;
+                let rolled = crate::structures::RolledLoot {
+                    item: if rewritten {
+                        // Plugin rewrote the catch: plain item.
+                        match loot.as_str() {
+                            _ => catch.item,
+                        }
+                    } else {
+                        catch.item
+                    },
+                    count: 1,
+                    meta: 0,
+                    flags: if rewritten {
+                        0
+                    } else if catch.enchant_levels.is_some() {
+                        crate::structures::LOOT_ENCH_LEVELS
+                    } else if catch.damaged {
+                        crate::structures::LOOT_SET_DAMAGE
+                    } else {
+                        0
+                    },
+                    ench_levels: catch.enchant_levels
+                        .unwrap_or((0, 0)),
+                    damage: (catch.damaged && !rewritten).then(|| {
+                        crate::structures::LootDamage {
+                            remaining_permille:
+                                self.rng.randint(100, 1000),
+                        }
+                    }),
+                    map: None,
+                };
+                let (cstack, _unmaterialised) =
+                    containers::materialise_rolled_loot(
+                        rolled, self.rng.next_u64() as i64);
+                let (mut item, side_tree) =
+                    Self::cstack_to_item_fresh(&cstack);
+                if rewritten {
+                    item.name = loot.clone();
+                }
+                self.register_dropped_side(&item, &side_tree);
+                let player_pos = self.players.get(&addr)
+                    .unwrap().state.position;
                 self.spawn_item_entity(
-                    ItemStack::new(loot.clone(), 1, 0),
+                    item,
                     [
                         hook.position[0],
                         hook.position[1] + 0.5,
                         hook.position[2],
                     ],
                     [
-                        (player_pos.0 as f64 - hook.position[0]) * 0.1,
+                        (player_pos.0 as f64
+                            - hook.position[0]) * 0.1,
                         0.4,
-                        (player_pos.2 as f64 - hook.position[2]) * 0.1,
+                        (player_pos.2 as f64
+                            - hook.position[2]) * 0.1,
                     ],
                     0,
                     dim,
                 );
+                self.spawn_xp_orbs(
+                    hook.position, xp, dim);
+                self.damage_held(addr, 1);
                 self.fire_next_wave_after("player.fish", json!({
                     "player": self.plugin_player_json(addr),
                     "state": "caught",
                     "catch": loot,
-                    "xp": 0,
+                    "category": catch.category,
+                    "xp": xp,
                     "hook_position": {
                         "x": hook.position[0],
                         "y": hook.position[1],
@@ -34392,7 +35361,6 @@ impl Game {
                 }));
             }
         }
-        self.damage_held(addr, 1);
     }
 
     // -- item entities --------------------------------------------------------
@@ -34946,6 +35914,30 @@ impl Game {
         match player.spawnpoint {
             Some(pos) => {
                 let dim = player.spawnpoint_dimension;
+                // Vanilla validation: a bed/anchor spawnpoint
+                // whose block is gone (or anchor charge spent)
+                // falls back to world spawn instead of
+                // respawning at the stale point forever.
+                let below = (
+                    pos.0.floor() as i32,
+                    pos.1.floor() as i32 - 1,
+                    pos.2.floor() as i32,
+                );
+                let below_name = self.world.block_name(
+                    below.0, below.1, below.2, dim);
+                let valid = match player.spawnpoint_kind {
+                    1 => below_name.ends_with("_bed")
+                        || below_name == "minecraft:bed",
+                    2 => below_name
+                            == "minecraft:respawn_anchor"
+                        && self.state_int_at(
+                            below, dim,
+                            "respawn_anchor_charge") > 0,
+                    _ => true,
+                };
+                if !valid {
+                    return world();
+                }
                 match lift(pos, dim) {
                     Some(lifted) => (lifted, dim),
                     None => world(),
@@ -35001,6 +35993,29 @@ impl Game {
             }
             self.respawn_target(player)
         };
+        // Respawn anchor spends one charge per respawn.
+        {
+            let anchor = self.players.get(&addr).and_then(|p| {
+                (p.spawnpoint_kind == 2).then_some((
+                    p.spawnpoint, p.spawnpoint_dimension))
+            });
+            if let Some((Some(pos), dim)) = anchor {
+                if spawn_dim == dim {
+                    let below = (
+                        pos.0.floor() as i32,
+                        pos.1.floor() as i32 - 1,
+                        pos.2.floor() as i32,
+                    );
+                    let charge = self.state_int_at(
+                        below, dim, "respawn_anchor_charge");
+                    if charge > 0 {
+                        self.set_block_state_int(
+                            below, dim,
+                            "respawn_anchor_charge", charge - 1);
+                    }
+                }
+            }
+        }
         let (spawn, spawn_dim, current_dim) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -35059,17 +36074,60 @@ impl Game {
                 player.fall_airborne = false;
             }
             self.queue_chunks(addr, true);
-            // Same-dimension respawn PlayerSkin refresh:
-            // the death screen can drop the own-skin entry
-            // and no dimension OwnPlayerList step runs on
-            // this path (cross-dimension respawn gets its
-            // refresh from that step, so no duplicate
-            // here). PlayerSkin is heavy: the session
-            // HeavyGate paces it like any other heavy.
-            if let Some(player) = self.players.get_mut(&addr) {
+        }
+        // Respawn skin/model refresh for self AND seers.
+        // Death drops the model on clients: the death
+        // screen can drop the own-skin entry, and seers get
+        // the death ActorEvent (fall-over) with no later
+        // re-add -- probe-verified: after respawn other
+        // players received only ActorEvent 18, no
+        // PlayerList/AddPlayer/PlayerSkin, so the respawned
+        // player stayed modelless/invisible to them, and
+        // the own PlayerSkin could land while the client
+        // was still on the death screen and be discarded.
+        // Send the full entry again: PlayerList ADD +
+        // PlayerSkin to self, PlayerList ADD + AddPlayer +
+        // PlayerSkin + full SetActorData to every seer in
+        // the spawn dimension. Cross-dimension respawn
+        // also gets the dimension stagger steps; this
+        // refresh is idempotent there (same entry resent).
+        {
+            let (self_packets, seer_packets) = {
+                let Some(player) = self.players.get_mut(&addr)
+                else {
+                    return;
+                };
                 player.sync_state();
-                let pkt = player_skin_packet(&player.state);
-                player.send_packet(pkt);
+                (
+                    vec![
+                        player_list_packet(&player.state),
+                        player_skin_packet(&player.state),
+                    ],
+                    vec![
+                        player_list_packet(&player.state),
+                        add_player_packet(&player.state),
+                        player_skin_packet(&player.state),
+                        set_actor_data_packet(&player.state),
+                    ],
+                )
+            };
+            if let Some(player) = self.players.get(&addr) {
+                player.send_batch(self_packets);
+            }
+            let seers: Vec<SocketAddr> = self
+                .players
+                .values()
+                .filter(|p| {
+                    p.addr != addr
+                        && p.initialized
+                        && p.dimension == spawn_dim
+                })
+                .map(|p| p.addr)
+                .collect();
+            for seer in seers {
+                if let Some(other) = self.players.get(&seer) {
+                    other.send_batch(seer_packets.clone());
+                }
             }
         }
         // Inventory/armor/offhand as they stand after death
@@ -35255,6 +36313,25 @@ impl Game {
         portal_cooldown: i32,
     ) {
         let old = self.players.get(&addr).map(|p| p.dimension).unwrap_or(0);
+        // Never arrive above the nether roof: a stale
+        // spawnpoint/portal/command target at y>=127 puts
+        // the player over solid bedrock where they cannot
+        // get down and movement keeps bouncing them back.
+        // Land on the cavern floor of that column instead
+        // (surface_height is the cavern floor in the
+        // nether, both engines).
+        let position = if dimension == dimensions::DIM_NETHER
+            && position.1 > 126.0
+        {
+            let floor = self.world.surface_height(
+                position.0.floor() as i32,
+                position.2.floor() as i32,
+                dimension,
+            );
+            (position.0, floor as f32 + 1.0, position.2)
+        } else {
+            position
+        };
         if dimension == old {
             self.teleport(addr, position, yaw, pitch);
             return;
@@ -40357,6 +41434,135 @@ impl Game {
     /// 40 ticks; active conduit grants Conduit Power (260t)
     /// in radius to players in water/rain and, at a full
     /// 42-block frame, zaps hostiles in water within 8.
+    /// Pyramid level under a beacon: complete mineral
+    /// layers 3x3 / 5x5 / 7x7 / 9x9 directly below.
+    fn beacon_pyramid_levels(
+        &self,
+        pos: containers::BlockPos,
+    ) -> u8 {
+        let mut layers = Vec::new();
+        for layer in 0..4i32 {
+            let r = layer + 1;
+            let mut count = 0usize;
+            for dx in -r..=r {
+                for dz in -r..=r {
+                    let name = self.world.block_name(
+                        pos.x + dx, pos.y - 1 - layer,
+                        pos.z + dz, pos.dimension);
+                    if matches!(
+                        name.as_str(),
+                        "minecraft:iron_block"
+                            | "minecraft:gold_block"
+                            | "minecraft:diamond_block"
+                            | "minecraft:emerald_block"
+                            | "minecraft:netherite_block")
+                    {
+                        count += 1;
+                    }
+                }
+            }
+            layers.push(count);
+        }
+        containers::beacon_levels_for_pyramid(&layers)
+    }
+
+    /// Beacon effects every 80 ticks (vanilla 4s), for
+    /// (9 + 2*levels) seconds, in the inflated box, only
+    /// with a complete pyramid and sky access above.
+    fn tick_beacons(&mut self) {
+        let beacons: Vec<(
+            containers::BlockPos, i32, i32,
+        )> = self.containers.entities.iter()
+            .filter(|(_, e)| {
+                e.kind == ContainerKind::Beacon
+                    && e.beacon_primary != 0
+            })
+            .map(|(pos, e)| (
+                *pos, e.beacon_primary, e.beacon_secondary))
+            .collect();
+        for (pos, primary, secondary) in beacons {
+            if self.world.block_name(
+                pos.x, pos.y, pos.z, pos.dimension)
+                != "minecraft:beacon"
+            {
+                continue;
+            }
+            let levels = self.beacon_pyramid_levels(pos);
+            if levels == 0
+                || !containers::validate_beacon_selection(
+                    levels, primary, secondary)
+            {
+                continue;
+            }
+            let (_, max_y) = dimensions::dimension_y_range(
+                pos.dimension);
+            let sky_clear = (pos.y + 1..=max_y).all(|y| {
+                let name = self.world.block_name(
+                    pos.x, y, pos.z, pos.dimension);
+                !crate::entities::is_solid_block_name(&name)
+                    || name.contains("glass")
+                    || name == "minecraft:bedrock"
+            });
+            if !sky_clear {
+                continue;
+            }
+            if let Some(entity) =
+                self.containers.get_mut(&pos)
+            {
+                entity.beacon_levels = levels;
+            }
+            let range = containers::beacon_range(levels);
+            let duration =
+                containers::beacon_duration_ticks(levels)
+                    as i64;
+            let height = (max_y - pos.y) as f64;
+            let effect_name = |id: i32| match id {
+                1 => Some("speed"),
+                3 => Some("haste"),
+                5 => Some("strength"),
+                8 => Some("jump_boost"),
+                10 => Some("regeneration"),
+                11 => Some("resistance"),
+                _ => None,
+            };
+            let addrs: Vec<SocketAddr> = self.players
+                .values()
+                .filter(|p| {
+                    p.spawned && !p.dead
+                        && p.dimension == pos.dimension
+                        && containers::beacon_effect_box_hits(
+                            pos, range, height,
+                            (p.state.position.0 as f64 - 0.3,
+                             p.state.position.1 as f64,
+                             p.state.position.2 as f64 - 0.3),
+                            (p.state.position.0 as f64 + 0.3,
+                             p.state.position.1 as f64 + 1.8,
+                             p.state.position.2 as f64 + 0.3))
+                })
+                .map(|p| p.addr)
+                .collect();
+            for addr in addrs {
+                if let Some(name) = effect_name(primary) {
+                    let amp = if secondary == primary {
+                        1
+                    } else {
+                        0
+                    };
+                    self.apply_effect_player(
+                        addr, name, amp, duration);
+                }
+                if secondary != 0 && secondary != primary {
+                    if let Some(name) =
+                        effect_name(secondary)
+                    {
+                        self.apply_effect_player(
+                            addr, name, 0, duration);
+                    }
+                }
+            }
+        }
+    }
+
     fn tick_conduits(&mut self) {
         let mut conduits: Vec<(i32, BlockPos)> = Vec::new();
         for p in self.players.values() {
@@ -40454,6 +41660,22 @@ impl Game {
                     if m.dead || m.health <= 0.0 {
                         continue;
                     }
+                    // Vanilla: nearest hostile mob in water.
+                    let hostile = entities::mob_def(&m.short)
+                        .map(|d| matches!(
+                            d.category,
+                            entities::Category::Hostile))
+                        .unwrap_or(false);
+                    if !hostile {
+                        continue;
+                    }
+                    let feet = self.world.block_name(
+                        m.position[0].floor() as i32,
+                        m.position[1].floor() as i32,
+                        m.position[2].floor() as i32, dim);
+                    if !feet.contains("water") {
+                        continue;
+                    }
                     let d = entities::dist(centre, m.position);
                     if d <= crate::block_tick::CONDUIT_ATTACK_RANGE
                         && best.map(|(_, bd)| d < bd).unwrap_or(true)
@@ -40462,13 +41684,21 @@ impl Game {
                     }
                 }
                 if let Some((id, _)) = best {
-                    if let Some(m) = self.dims[dim_idx(dim)].find_mob_mut(id)
+                    let ctx = self.tick_context();
+                    let world = self.world.clone();
+                    let mut events = Vec::new();
+                    if let Some(m) = self.dims[dim_idx(dim)]
+                        .find_mob_mut(id)
                     {
-                        m.health -=
-                            crate::block_tick::CONDUIT_ATTACK_DAMAGE;
-                        if m.health <= 0.0 {
-                            m.dead = true;
-                        }
+                        let (_, ev) = entities::damage_mob(
+                            m,
+                            crate::block_tick::CONDUIT_ATTACK_DAMAGE,
+                            None, "magic", None, &ctx,
+                            Some(&*world));
+                        events = ev;
+                    }
+                    for ev in events {
+                        self.apply_entity_event(ev);
                     }
                     self.broadcast_mob_metadata(id, dim);
                 }
@@ -41462,6 +42692,10 @@ impl Game {
                 self.broadcast_movement(addr, false);
             }
         }
+        // Once per tick, after tick_world and the idle
+        // physics above: one movement batch per recipient
+        // instead of one batch per actor/recipient/input.
+        self.flush_movement();
         self.update_online();
     }
 
@@ -41751,6 +42985,9 @@ impl Game {
         if self.total_ticks % 40 == 0 {
             self.tick_conduits();
         }
+        if self.total_ticks % 80 == 0 {
+            self.tick_beacons();
+        }
         if !self.pending_block_resets.is_empty() {
             let now = self.total_ticks;
             let (due, pending): (Vec<_>, Vec<_>) = self
@@ -41846,16 +43083,37 @@ impl Game {
         }
     }
 
+    /// Set weather and tell online overworld players, so
+    /// rain/thunder is visible without rejoining. Bedrock
+    /// LevelEvent: 3001 start rain, 3002 stop rain,
+    /// 3003 start thunder, 3004 stop thunder.
+    fn set_weather_broadcast(&mut self, next: &str) {
+        if self.weather == next {
+            return;
+        }
+        let was_rain = matches!(self.weather.as_str(), "rain" | "thunder");
+        let was_thunder = self.weather == "thunder";
+        let is_rain = matches!(next, "rain" | "thunder");
+        let is_thunder = next == "thunder";
+        self.weather = next.into();
+        let pos = self.world_spawn;
+        if is_rain && !was_rain {
+            self.broadcast_level_event(3001, pos, 10000, None, 0);
+        } else if !is_rain && was_rain {
+            self.broadcast_level_event(3002, pos, 0, None, 0);
+        }
+        if is_thunder && !was_thunder {
+            self.broadcast_level_event(3003, pos, 10000, None, 0);
+        } else if !is_thunder && was_thunder {
+            self.broadcast_level_event(3004, pos, 0, None, 0);
+        }
+    }
+
     /// Automatic weather changes (weather-enabled + doweathercycle).
-    /// Note: like /weather, this changes server weather state (mob
-    /// logic + StartGame for joiners); a LevelEvent visual update is
-    /// not sent yet.
     fn tick_weather_cycle(&mut self) {
         let cfg = self.config();
         if !cfg.weather_enabled {
-            if self.weather != "clear" {
-                self.weather = "clear".into();
-            }
+            self.set_weather_broadcast("clear");
             return;
         }
         if !self.gamerule_bool("doweathercycle", true) {
@@ -41876,7 +43134,7 @@ impl Game {
         };
         if next != self.weather {
             let old_weather = self.weather.clone();
-            self.weather = next.into();
+            self.set_weather_broadcast(next);
             log_line(format!("[weather] changed to {}", next));
             // 072-plugin world.weather_change
             self.fire_plugin_after("world.weather_change", json!({
@@ -42533,7 +43791,7 @@ impl Game {
         self.time_of_day = 0;
         self.broadcast(set_time_packet(0), None, None);
         if self.weather == "thunder" {
-            self.weather = "clear".into();
+            self.set_weather_broadcast("clear");
         }
         for addr in eligible {
             // BH wave2: wake funnel (WakeUp cue + pose +
@@ -42614,35 +43872,268 @@ impl Game {
     /// true), called from tick_world every tick. items,
     /// projectiles, XP orbs. Events are applied sequentially after.
 
+    /// Grid origin/size for a mob batch bbox `lo..hi` with
+    /// path targets around `focus` (mean player position).
+    /// Height always covers the batch (see caller); the
+    /// 420k-cell budget is met by trimming XZ first.
+    fn bedrock_grid_geometry(
+        lo: [f64; 3], hi: [f64; 3], focus: [f64; 3],
+    ) -> ([i32; 3], [usize; 3]) {
+        let odd = |v: usize| if v % 2 == 0 { v + 1 } else { v };
+        // Cells needed to contain the batch plus 4 blocks
+        // of margin on each side (path nodes just past a
+        // mob/player at the bbox edge).
+        let cover = [
+            odd((hi[0] - lo[0]).ceil().max(0.0) as usize + 9),
+            odd((hi[1] - lo[1]).ceil().max(0.0) as usize + 9),
+            odd((hi[2] - lo[2]).ceil().max(0.0) as usize + 9),
+        ];
+        let mut size = [
+            cover[0].clamp(81, 129),
+            cover[1].max(25),
+            cover[2].clamp(81, 129),
+        ];
+        while size[0] * size[1] * size[2] > 420_000 {
+            // 1) XZ margin above coverage, larger first.
+            // 2) XZ coverage, larger first, floor 33.
+            // 3) Height, only if XZ is already at floor.
+            let excess = [
+                size[0].saturating_sub(cover[0]),
+                size[2].saturating_sub(cover[2]),
+            ];
+            if excess[0] > 0 || excess[1] > 0 {
+                if excess[0] >= excess[1] {
+                    size[0] -= 2;
+                } else {
+                    size[2] -= 2;
+                }
+            } else if size[0] > 33 || size[2] > 33 {
+                if size[0] >= size[2] && size[0] > 33 {
+                    size[0] -= 2;
+                } else if size[2] > 33 {
+                    size[2] -= 2;
+                } else {
+                    size[0] -= 2;
+                }
+            } else if size[1] > 25 {
+                size[1] -= 2;
+            } else {
+                break;
+            }
+        }
+        let mut origin = [0i32; 3];
+        for a in 0..3 {
+            // Centre on the bbox when the axis covers it;
+            // when XZ was trimmed below coverage, centre on
+            // the players so the mobs that matter (near a
+            // target, inside follow range) stay in-grid and
+            // only far edge mobs fall outside.
+            let centre = if size[a] >= cover[a] {
+                (lo[a] + hi[a]) / 2.0
+            } else {
+                focus[a]
+            };
+            origin[a] =
+                centre.floor() as i32 - (size[a] / 2) as i32;
+        }
+        (origin, size)
+    }
+
+    /// Desired grid geometry for this tick's batch in
+    /// `dimension`: (origin, size, batch lo, batch hi).
+    /// Cheap (batch scan only, no cell reads), so the
+    /// caller can decide cache reuse before building.
+    fn bedrock_grid_bounds(
+        dimension: i32,
+        snaps: &[crate::bedrock_entity::MobSnapshot],
+        players: &[crate::bedrock_entity::PlayerSnapshot],
+    ) -> ([i32; 3], [usize; 3], [f64; 3], [f64; 3]) {
+        // Bounding box of the batch mobs AND their target
+        // players: the old fixed 81x25x81 grid centred on
+        // the average mob left edge mobs (and the player
+        // they chase) outside the grid, where every path
+        // reads as air and MoveTo fails -- the mob stands
+        // dumb. Size adapts to the spread, capped by cells.
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in snaps.iter().filter(|s| s.dimension == dimension)
+            .map(|s| s.pos)
+            .chain(players.iter()
+                .filter(|p| p.dimension == dimension)
+                .map(|p| p.pos))
+        {
+            for a in 0..3 {
+                lo[a] = lo[a].min(p[a]);
+                hi[a] = hi[a].max(p[a]);
+            }
+        }
+        if !lo[0].is_finite() {
+            lo = [0.0; 3];
+            hi = [0.0; 3];
+        }
+        // Coverage first, margins second. The old sizing
+        // clamped height to 41 and then shrank height FIRST
+        // to fit the cell budget, centred on the bbox
+        // midpoint: with deep fish (y~49) in the batch and
+        // the player + land mobs on a hill/platform
+        // (y~110-121), the grid sat at y~67-103, the mobs
+        // and their target were OUTSIDE it, every block
+        // under them read as air, the sidecar pathfinder
+        // found no ground node, MoveTo returned false and
+        // zombie/creeper/villager stood frozen (measured
+        // live 2026-12-24: moves=0 in 20s on a flat
+        // platform; skeleton still shot, ranged needs no
+        // path). Height coverage of the whole batch is
+        // therefore never traded away for XZ margin: shrink
+        // XZ margin, then XZ coverage (centred on the
+        // players, the path targets), height only as a
+        // last resort.
+        let focus = {
+            let ps: Vec<[f64; 3]> = players.iter()
+                .filter(|pl| pl.dimension == dimension)
+                .map(|pl| pl.pos).collect();
+            if ps.is_empty() {
+                [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0,
+                 (lo[2] + hi[2]) / 2.0]
+            } else {
+                let n = ps.len() as f64;
+                [ps.iter().map(|q| q[0]).sum::<f64>() / n,
+                 ps.iter().map(|q| q[1]).sum::<f64>() / n,
+                 ps.iter().map(|q| q[2]).sum::<f64>() / n]
+            }
+        };
+        let (origin, size) =
+            Self::bedrock_grid_geometry(lo, hi, focus);
+        (origin, size, lo, hi)
+    }
+
+    /// Revision key for a grid geometry (see
+    /// `BedrockGridKey`): one entry per chunk column the
+    /// geometry covers, in row-major (cz, cx) order.
+    /// Column coordinates are alias-canonicalised the same
+    /// way `chunk_if_cached` and `set_block` canonicalise
+    /// them, so an edit through any alias bumps the entry
+    /// this key reads.
+    fn bedrock_grid_key(
+        world: &World,
+        dimension: i32,
+        origin: [i32; 3],
+        size: [usize; 3],
+    ) -> BedrockGridKey {
+        let cx0 = origin[0].div_euclid(16);
+        let cz0 = origin[2].div_euclid(16);
+        let cx1 = (origin[0] + size[0] as i32 - 1).div_euclid(16);
+        let cz1 = (origin[2] + size[2] as i32 - 1).div_euclid(16);
+        let mut columns = Vec::with_capacity(
+            (cx1 - cx0 + 1) as usize * (cz1 - cz0 + 1) as usize);
+        for cz in cz0..=cz1 {
+            for cx in cx0..=cx1 {
+                let (sx, sz) = world.alias.chunk(cx, cz);
+                let (epoch, edit_version) =
+                    world.chunk_version(dimension, sx, sz);
+                let chunk = world
+                    .chunk_if_cached(dimension, cx, cz)
+                    .map(|c| Arc::as_ptr(&c) as usize);
+                columns.push((chunk, epoch, edit_version));
+            }
+        }
+        BedrockGridKey { dimension, origin, size, columns }
+    }
+
+    fn bedrock_grid_bbox_inside(
+        origin: [i32; 3], size: [usize; 3],
+        lo: [f64; 3], hi: [f64; 3],
+    ) -> bool {
+        (0..3).all(|a| {
+            lo[a].floor() as i32 >= origin[a]
+                && (hi[a].floor() as i32)
+                    < origin[a] + size[a] as i32
+        })
+    }
+
+    /// Shape-only reuse test: the sent grid covers at
+    /// least the desired geometry (superset -- navigation
+    /// coverage no worse than a fresh grid), or it is the
+    /// same grid drifted by at most 8 blocks XZ / 4 Y
+    /// with the whole batch still inside it (coverage
+    /// shifted by that much at most; a steady walk then
+    /// rebuilds every ~8 blocks of drift instead of every
+    /// 6 ticks, and a static batch never rebuilds).
+    fn bedrock_grid_shape_reusable(
+        sent: &BedrockGridKey,
+        origin: [i32; 3], size: [usize; 3],
+        lo: [f64; 3], hi: [f64; 3],
+    ) -> bool {
+        let superset = (0..3).all(|a| {
+            sent.origin[a] <= origin[a]
+                && sent.origin[a] + sent.size[a] as i32
+                    >= origin[a] + size[a] as i32
+        });
+        if superset {
+            return true;
+        }
+        let drift = [8i32, 4, 8];
+        let near = (0..3).all(|a| {
+            (sent.origin[a] - origin[a]).abs() <= drift[a]
+                && (sent.size[a] as i32 - size[a] as i32).abs()
+                    <= drift[a]
+        });
+        near && Self::bedrock_grid_bbox_inside(
+            sent.origin, sent.size, lo, hi)
+    }
+
+    /// Rebuild decision for one dimension this tick.
+    /// `revision_current` is only consulted when the shape
+    /// is reusable (the caller computes it then). Rebuilds
+    /// are throttled to the old 6-tick cadence per
+    /// dimension -- the ceiling that keeps constant block
+    /// edits from forcing a rebuild every tick -- except
+    /// the first send and a coverage emergency (batch
+    /// outside the sent grid but inside the desired one:
+    /// waiting would path mobs over air). An emergency
+    /// cannot repeat every tick: after the rebuild the
+    /// batch is inside the sent grid by construction.
+    fn bedrock_grid_should_send(
+        sent: Option<&BedrockGridSent>,
+        origin: [i32; 3], size: [usize; 3],
+        lo: [f64; 3], hi: [f64; 3],
+        revision_current: bool,
+        tick: u64,
+    ) -> bool {
+        let Some(sent) = sent else { return true };
+        if revision_current
+            && Self::bedrock_grid_shape_reusable(
+                &sent.key, origin, size, lo, hi)
+        {
+            return false;
+        }
+        if tick.saturating_sub(sent.tick) >= 6 {
+            return true;
+        }
+        !Self::bedrock_grid_bbox_inside(
+            sent.key.origin, sent.key.size, lo, hi)
+            && Self::bedrock_grid_bbox_inside(
+                origin, size, lo, hi)
+    }
+
     /// Build the real block grid the Bedrock sidecar paths
-    /// and senses over: 81x25x81 around the snapshot mobs'
-    /// centroid in `dimension`, palette-encoded with
-    /// registry flags per block name (solid/water/lava/
-    /// door/fence/slab/stairs/trapdoor/leaves/hurts/
-    /// climbable/gate, plus the open state for doors,
-    /// gates and trapdoors). Cells outside the grid read
-    /// as air in the sidecar, so follow-range targeting
-    /// beyond +-40 blocks is the honest grid limit.
+    /// and senses over, palette-encoded with registry
+    /// flags per block name (solid/water/lava/door/fence/
+    /// slab/stairs/trapdoor/leaves/hurts/climbable/gate,
+    /// plus the open state for doors, gates and
+    /// trapdoors). Cells outside the grid read as air in
+    /// the sidecar, so follow-range targeting beyond the
+    /// grid edge is the honest grid limit. Build buffers
+    /// come from `scratch` and the caller returns the
+    /// grid's cells/palette to it after sending.
     fn bedrock_block_grid(
         world: &World,
         dimension: i32,
-        snaps: &[crate::bedrock_entity::MobSnapshot],
+        origin: [i32; 3],
+        size: [usize; 3],
+        scratch: &mut BedrockGridScratch,
     ) -> crate::bedrock_entity::BlockGrid {
         use crate::bedrock_entity::block_flags as bf;
-        let in_dim: Vec<_> = snaps.iter()
-            .filter(|s| s.dimension == dimension).collect();
-        let n = in_dim.len().max(1) as f64;
-        let centre = [
-            in_dim.iter().map(|s| s.pos[0]).sum::<f64>() / n,
-            in_dim.iter().map(|s| s.pos[1]).sum::<f64>() / n,
-            in_dim.iter().map(|s| s.pos[2]).sum::<f64>() / n,
-        ];
-        let size = [81usize, 25, 81];
-        let origin = [
-            centre[0].floor() as i32 - 40,
-            centre[1].floor() as i32 - 12,
-            centre[2].floor() as i32 - 40,
-        ];
         // Cached chunks only, fetched once per chunk column
         // (not per cell), and palette/flags computed once
         // per distinct runtime id. The old per-cell
@@ -42652,12 +44143,15 @@ impl Game {
         // read as air, matching the sidecar's outside-grid
         // rule; edits are already patched into cached
         // chunks by set_block.
-        let mut palette: Vec<(String, u32)> = Vec::new();
-        let mut palette_by_runtime: HashMap<i32, u16> =
-            HashMap::new();
+        let mut palette = std::mem::take(&mut scratch.palette);
+        palette.clear();
+        let mut palette_by_runtime =
+            std::mem::take(&mut scratch.palette_by_runtime);
+        palette_by_runtime.clear();
         let air_runtime = air_hash();
-        let mut cells: Vec<u16> =
-            Vec::with_capacity(size[0] * size[1] * size[2]);
+        let mut cells = std::mem::take(&mut scratch.cells);
+        cells.clear();
+        cells.reserve(size[0] * size[1] * size[2]);
         // Chunk columns covering the grid, fetched once.
         let cx0 = origin[0].div_euclid(16);
         let cz0 = origin[2].div_euclid(16);
@@ -42669,8 +44163,9 @@ impl Game {
         // Fetch order is unchanged (cx outer, cz inner).
         let cols_x = (cx1 - cx0 + 1) as usize;
         let cols_z = (cz1 - cz0 + 1) as usize;
-        let mut columns: Vec<Option<Arc<ChunkData>>> =
-            vec![None; cols_x * cols_z];
+        let mut columns = std::mem::take(&mut scratch.columns);
+        columns.clear();
+        columns.resize(cols_x * cols_z, None);
         for cx in cx0..=cx1 {
             for cz in cz0..=cz1 {
                 columns[(cz - cz0) as usize * cols_x
@@ -42813,6 +44308,12 @@ impl Game {
                 }
             }
         }
+        // Hand the index/column buffers back for the next
+        // rebuild; columns are cleared so no chunk Arc is
+        // retained between builds (see BedrockGridScratch).
+        columns.clear();
+        scratch.columns = columns;
+        scratch.palette_by_runtime = palette_by_runtime;
         crate::bedrock_entity::BlockGrid {
             dimension, origin, size, palette, cells,
         }
@@ -42820,7 +44321,8 @@ impl Game {
 
     /// Bedrock entity pre-pass for `mobai=bedrock`: stamp
     /// every near mob bedrock-owned, snapshot mobs/players
-    /// (plus a real block grid every few ticks), ask the
+    /// (plus a real block grid when the cached one's
+    /// geometry/revision no longer covers the batch), ask the
     /// sidecar for decisions and attach them to the mobs.
     /// The entity tick then applies Bedrock decisions only --
     /// local goals/pathing/combat never run for these mobs
@@ -42833,8 +44335,79 @@ impl Game {
         ctx: &entities::TickContext,
         views: &[entities::PlayerView],
         sim_blocks: f64,
+        view_index: &entities::NearIndex,
     ) {
         use crate::bedrock_entity as bedrock;
+        // Stamp ownership + clear last tick's decision for
+        // every mob in simulation range, decision or not.
+        let world = self.world.clone();
+        let crystal_counts: [i32; 3] = {
+            let mut counts = [0i32; 3];
+            for dim in self.dims.iter() {
+                for m in dim.mobs.iter() {
+                    if (m.short == "ender_crystal"
+                        || m.short == "end_crystal") && !m.dead {
+                        if let Some(c) = counts
+                            .get_mut(m.dimension.clamp(0, 2) as usize) {
+                            *c += 1;
+                        }
+                    }
+                }
+            }
+            counts
+        };
+        // Candidate-first: stamp every near mob and record
+        // where it lives, but build the (cloning) snapshot
+        // only for the batch selected below. At thousands
+        // of near mobs the old shape cloned a snapshot --
+        // kind/held-item/armour/inventory strings plus
+        // head-block and water/lava world queries -- for
+        // every one of them, then truncated to 128.
+        struct Candidate {
+            dim_idx: usize,
+            mob_idx: usize,
+            dimension: i32,
+            pos: [f64; 3],
+        }
+        let mut candidates: Vec<Candidate> = Vec::new();
+        for (dim_idx, dim) in self.dims.iter_mut().enumerate() {
+            for (mob_idx, m) in dim.mobs.iter_mut().enumerate() {
+                if m.dead || (!m.is_mob()
+                    && m.short != "ender_dragon")
+                    || matches!(m.ai_owner,
+                                entities::AiOwner::Plugin
+                                | entities::AiOwner::None)
+                {
+                    continue;
+                }
+                // The dragon must never freeze mid-flight
+                // outside simulation distance while a player
+                // is in its dimension (vanilla keeps the
+                // fight ticking); other mobs use sim range.
+                // `view_index` answers the same question as
+                // the old `views.iter().any(...)` scan (all
+                // views, dead/unspawned included) without
+                // an O(mobs x players) walk at scale.
+                let near = (m.short == "ender_dragon"
+                        && view_index.any_in_dim(m.dimension))
+                    || view_index.any_within(
+                        m.dimension, m.position, sim_blocks);
+                if !near {
+                    continue;
+                }
+                m.ai_owner = entities::AiOwner::Bedrock;
+                m.bedrock_decision = None;
+                candidates.push(Candidate {
+                    dim_idx,
+                    mob_idx,
+                    dimension: m.dimension,
+                    pos: m.position,
+                });
+            }
+        }
+        if candidates.is_empty() {
+            return;
+        }
         // All spawned players, creative included: filtering
         // to survival (gamemode 0) meant mobai never ran at
         // all for a creative tester and logged nothing
@@ -42861,203 +44434,251 @@ impl Game {
                 sprinting: v.sprinting,
             })
             .collect();
-        // Stamp ownership + clear last tick's decision for
-        // every mob in simulation range, decision or not.
-        let world = self.world.clone();
-        let crystal_counts: [i32; 3] = {
-            let mut counts = [0i32; 3];
-            for dim in self.dims.iter() {
-                for m in dim.mobs.iter() {
-                    if (m.short == "ender_crystal"
-                        || m.short == "end_crystal") && !m.dead {
-                        if let Some(c) = counts
-                            .get_mut(m.dimension.clamp(0, 2) as usize) {
-                            *c += 1;
-                        }
-                    }
-                }
-            }
-            counts
-        };
-        let mut snaps: Vec<bedrock::MobSnapshot> = Vec::new();
-        for dim in self.dims.iter_mut() {
-            for m in dim.mobs.iter_mut() {
-                if m.dead || (!m.is_mob()
-                    && m.short != "ender_dragon")
-                {
-                    continue;
-                }
-                // The dragon must never freeze mid-flight
-                // outside simulation distance while a player
-                // is in its dimension (vanilla keeps the
-                // fight ticking); other mobs use sim range.
-                let near = views.iter().any(|v| {
-                    v.dimension == m.dimension
-                        && (m.short == "ender_dragon"
-                            || entities::dist(m.position, v.position)
-                                <= sim_blocks)
-                });
-                if !near {
-                    continue;
-                }
-                m.ai_owner = entities::AiOwner::Bedrock;
-                m.bedrock_decision = None;
-                let def = m.def();
-                let head_y = m.position[1]
-                    + def.map(|d| d.height).unwrap_or(1.8) * 0.85;
-                let head_block = world.block_name(
-                    m.position[0].floor() as i32,
-                    head_y.floor() as i32,
-                    m.position[2].floor() as i32, m.dimension);
-                snaps.push(bedrock::MobSnapshot {
-                    id: m.runtime_id,
-                    kind: m.kind.clone(),
-                    dimension: m.dimension,
-                    pos: m.position,
-                    velocity: m.velocity,
-                    yaw: m.yaw,
-                    pitch: m.pitch,
-                    head_yaw: m.head_yaw,
-                    health: m.health,
-                    max_health: m.max_health,
-                    category: def.map(|d| d.category.as_str())
-                        .unwrap_or("hostile"),
-                    behavior: def.map(|d| d.behavior.as_str())
-                        .unwrap_or("melee"),
-                    width: if m.short == "ender_dragon" {
-                        8.0
-                    } else { m.width() },
-                    height: if m.short == "ender_dragon" {
-                        4.0
-                    } else { m.height() },
-                    speed: def.map(|d| d.speed
-                        * m.move_speed_mult).unwrap_or(
-                        if m.short == "ender_dragon" {
-                            10.0
-                        } else { 2.5 }),
-                    follow_range: def.map(|d| d.follow)
-                        .unwrap_or(
-                            if m.short == "ender_dragon" {
-                                128.0
-                            } else { 32.0 }),
-                    flies: def.map(|d| d.flies).unwrap_or(false)
-                        || m.no_gravity,
-                    on_ground: m.on_ground,
-                    in_water: entities::in_water(m, &*world),
-                    under_water: matches!(&*head_block,
-                        "minecraft:water"
-                        | "minecraft:flowing_water"),
-                    in_lava: entities::in_lava(m, &*world),
-                    on_fire: m.fire_ticks > 0,
-                    baby: m.baby,
-                    sitting: m.sitting,
-                    angry: m.angry,
-                    in_love: m.in_love,
-                    owner: m.owner.unwrap_or(0),
-                    target: match m.target {
-                        Some(entities::TargetRef::Player(id))
-                        | Some(entities::TargetRef::Mob(id)) => id,
-                        None => 0,
-                    },
-                    hurt_by: match m.last_hurt_by {
-                        Some(entities::TargetRef::Player(id))
-                        | Some(entities::TargetRef::Mob(id)) => id,
-                        None => 0,
-                    },
-                    held_item: m.held_item.clone(),
-                    swell_dir: if m.short == "creeper"
-                        && m.fuse > 0 { 1 } else { 0 },
-                    fuse: m.fuse,
-                    ignited: m.tags.contains("velors:ignited"),
-                    home: Some(m.home),
-                    armor: m.armor.clone(),
-                    held_block: m.held_block.clone(),
-                    can_pick_up: m.can_pick_up_loot,
-                    saddled: m.saddled,
-                    rider: m.rider_id.unwrap_or(0),
-                    leashed_by: m.leashed_by.unwrap_or(0),
-                    sheared: m.sheared,
-                    size: m.size,
-                    charged: m.charged,
-                    nectar: m.has_nectar,
-                    air: m.air_ticks as i32,
-                    trading_with: m.villager.as_ref()
-                        .and_then(|v| v.trading_with)
-                        .unwrap_or(0),
-                    profession: m.villager.as_ref()
-                        .map(|v| v.profession.to_string())
-                        .unwrap_or_default(),
-                    bed: m.villager.as_ref().and_then(|v| v.bed),
-                    bell: m.villager.as_ref()
-                        .and_then(|v| v.bell),
-                    workstation: m.villager.as_ref()
-                        .and_then(|v| v.workstation),
-                    sleeping: m.villager.as_ref()
-                        .map(|v| v.sleeping).unwrap_or(false),
-                    food: m.villager.as_ref()
-                        .map(|v| v.food_level).unwrap_or(0),
-                    seeds: m.villager.as_ref()
-                        .map(|v| v.seeds).unwrap_or(0),
-                    anger: m.brain.anger,
-                    crystals: crystal_counts
-                        .get(m.dimension.clamp(0, 2) as usize)
-                        .copied().unwrap_or(0),
-                    offhand: m.piglin.offhand.as_ref()
-                        .map(|(n, _)| n.clone()),
-                    inventory: m.piglin.inventory.iter()
-                        .map(|(n, c)| (n.clone(), *c as i32))
-                        .collect(),
-                    admire_until: m.admire_until,
-                    named: m.custom_name.is_some(),
-                    pushed_by: m.pushed_by.unwrap_or(0),
-                });
-            }
-        }
-        if players.is_empty() || snaps.is_empty() {
+        if players.is_empty() {
             return;
         }
-        // perf: cap decision batch at the 64 nearest mobs.
-        // Mobs past the cap stay bedrock-owned and idle this
-        // tick (never java); the cap is logged once.
-        if snaps.len() > 64 {
+        // perf: cap decision batch at 128 mobs. Past the
+        // cap the window rotates by tick instead of always
+        // taking the nearest: nearest-only left every mob
+        // past 64 bedrock-owned and permanently idle (never
+        // java) in any crowd, which read as dumb/frozen AI.
+        if candidates.len() > 128 {
             static MOBAI_CAP_LOGGED: std::sync::atomic::AtomicBool =
                 std::sync::atomic::AtomicBool::new(false);
             if !MOBAI_CAP_LOGGED.swap(
                 true, std::sync::atomic::Ordering::SeqCst)
             {
                 log_line(format!(
-                    "[mobai] {} near mobs over the 64-mob Bedrock \
-                     decision cap; the rest idle this tick",
-                    snaps.len()));
+                    "[mobai] {} near mobs over the 128-mob Bedrock \
+                     decision cap; the window rotates each tick",
+                    candidates.len()));
             }
-            let nearest = |s: &bedrock::MobSnapshot| {
+            // Sort keys are computed once per candidate:
+            // the old comparator recomputed the nearest
+            // player distance -- a scan over every player
+            // -- for both sides of every comparison,
+            // O(M log M x P). `nearest_dist2` is exact
+            // (grid-accelerated at scale, flat-scan
+            // fallback), and its value is never NaN or
+            // negative, so `to_bits` orders like the f64.
+            // Water-ambient fish (90+ alive around spawn on
+            // the live server) sort last: they swim on
+            // direct steering, while a land mob rotated out
+            // of the batch gets no decision at all and
+            // stands dumb. Rotation below still cycles the
+            // tail so fish keep getting decisions. The
+            // full sorted list is kept for that rotation:
+            // a top-128 heap would change which mobs the
+            // fairness window reaches, so it is not used.
+            let player_index = entities::NearIndex::build(
                 players.iter()
-                    .filter(|p| p.dimension == s.dimension)
-                    .map(|p| (s.pos[0] - p.pos[0]).powi(2)
-                        + (s.pos[1] - p.pos[1]).powi(2)
-                        + (s.pos[2] - p.pos[2]).powi(2))
-                    .fold(f64::INFINITY, f64::min)
-            };
-            snaps.sort_by(|a, b| {
-                nearest(a).partial_cmp(&nearest(b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-            snaps.truncate(64);
+                    .map(|p| (p.dimension, p.pos)).collect(),
+                sim_blocks,
+                players.len() > 96);
+            let mut keyed: Vec<((bool, u64), Candidate)> =
+                candidates.into_iter().map(|c| {
+                    let ambient = self.dims[c.dim_idx]
+                        .mobs[c.mob_idx].def()
+                        .map(|d| d.category)
+                        == Some(entities::Category::WaterAmbient);
+                    let nearest = player_index
+                        .nearest_dist2(c.dimension, c.pos);
+                    ((ambient, nearest.to_bits()), c)
+                }).collect();
+            // Stable sort: ties keep candidate order,
+            // exactly as the old stable `sort_by` did.
+            keyed.sort_by_key(|(key, _)| *key);
+            // Rotate only the tail past the priority mobs:
+            // rotating the whole sorted list would still
+            // cycle land mobs out whenever the window start
+            // lands inside them. If priority mobs alone
+            // exceed the cap, rotate among them (old
+            // behaviour) so none is permanently idle.
+            let priority = keyed.iter()
+                .filter(|((ambient, _), _)| !ambient).count();
+            if priority >= 128 {
+                let start =
+                    (ctx.tick as usize * 128) % priority;
+                keyed[..priority].rotate_left(start);
+            } else if keyed.len() > 128 {
+                let tail = keyed.len() - priority;
+                let start =
+                    (ctx.tick as usize * 128) % tail;
+                keyed[priority..].rotate_left(start);
+            }
+            keyed.truncate(128);
+            candidates = keyed.into_iter()
+                .map(|(_, c)| c).collect();
         }
-        // Real block grid around the snapshot mobs, resent
-        // every 6 ticks (the sidecar caches it); one grid
-        // per dimension present in the batch.
-        let grids = if ctx.tick % 6 == 0 {
-            let mut dims: Vec<i32> = snaps.iter()
-                .map(|s| s.dimension).collect();
-            dims.sort_unstable();
-            dims.dedup();
-            dims.iter().map(|dim| {
-                Self::bedrock_block_grid(&*world, *dim, &snaps)
-            }).collect()
-        } else {
-            Vec::new()
-        };
+        // Snapshots for the selected batch only, in the
+        // same order the old build-then-sort produced.
+        let mut snaps: Vec<bedrock::MobSnapshot> =
+            Vec::with_capacity(candidates.len());
+        for c in &candidates {
+            let m = &self.dims[c.dim_idx].mobs[c.mob_idx];
+            let def = m.def();
+            let head_y = m.position[1]
+                + def.map(|d| d.height).unwrap_or(1.8) * 0.85;
+            let head_block = world.block_name(
+                m.position[0].floor() as i32,
+                head_y.floor() as i32,
+                m.position[2].floor() as i32, m.dimension);
+            snaps.push(bedrock::MobSnapshot {
+                id: m.runtime_id,
+                kind: m.kind.clone(),
+                dimension: m.dimension,
+                pos: m.position,
+                velocity: m.velocity,
+                yaw: m.yaw,
+                pitch: m.pitch,
+                head_yaw: m.head_yaw,
+                health: m.health,
+                max_health: m.max_health,
+                category: def.map(|d| d.category.as_str())
+                    .unwrap_or("hostile"),
+                behavior: def.map(|d| d.behavior.as_str())
+                    .unwrap_or("melee"),
+                width: if m.short == "ender_dragon" {
+                    8.0
+                } else { m.width() },
+                height: if m.short == "ender_dragon" {
+                    4.0
+                } else { m.height() },
+                speed: def.map(|d| d.speed
+                    * m.move_speed_mult).unwrap_or(
+                    if m.short == "ender_dragon" {
+                        10.0
+                    } else { 2.5 }),
+                follow_range: def.map(|d| d.follow)
+                    .unwrap_or(
+                        if m.short == "ender_dragon" {
+                            128.0
+                        } else { 32.0 }),
+                flies: def.map(|d| d.flies).unwrap_or(false)
+                    || m.no_gravity,
+                on_ground: m.on_ground,
+                in_water: entities::in_water(m, &*world),
+                under_water: matches!(&*head_block,
+                    "minecraft:water"
+                    | "minecraft:flowing_water"),
+                in_lava: entities::in_lava(m, &*world),
+                on_fire: m.fire_ticks > 0,
+                baby: m.baby,
+                sitting: m.sitting,
+                angry: m.angry,
+                in_love: m.in_love,
+                owner: m.owner.unwrap_or(0),
+                target: match m.target {
+                    Some(entities::TargetRef::Player(id))
+                    | Some(entities::TargetRef::Mob(id)) => id,
+                    None => 0,
+                },
+                hurt_by: match m.last_hurt_by {
+                    Some(entities::TargetRef::Player(id))
+                    | Some(entities::TargetRef::Mob(id)) => id,
+                    None => 0,
+                },
+                held_item: m.held_item.clone(),
+                swell_dir: if m.short == "creeper"
+                    && m.fuse > 0 { 1 } else { 0 },
+                fuse: m.fuse,
+                ignited: m.tags.contains("velors:ignited"),
+                home: Some(m.home),
+                armor: m.armor.clone(),
+                held_block: m.held_block.clone(),
+                can_pick_up: m.can_pick_up_loot,
+                saddled: m.saddled,
+                rider: m.rider_id.unwrap_or(0),
+                leashed_by: m.leashed_by.unwrap_or(0),
+                sheared: m.sheared,
+                size: m.size,
+                charged: m.charged,
+                nectar: m.has_nectar,
+                air: m.air_ticks as i32,
+                trading_with: m.villager.as_ref()
+                    .and_then(|v| v.trading_with)
+                    .unwrap_or(0),
+                profession: m.villager.as_ref()
+                    .map(|v| v.profession.to_string())
+                    .unwrap_or_default(),
+                bed: m.villager.as_ref().and_then(|v| v.bed),
+                bell: m.villager.as_ref()
+                    .and_then(|v| v.bell),
+                workstation: m.villager.as_ref()
+                    .and_then(|v| v.workstation),
+                sleeping: m.villager.as_ref()
+                    .map(|v| v.sleeping).unwrap_or(false),
+                food: m.villager.as_ref()
+                    .map(|v| v.food_level).unwrap_or(0),
+                seeds: m.villager.as_ref()
+                    .map(|v| v.seeds).unwrap_or(0),
+                anger: m.brain.anger,
+                crystals: crystal_counts
+                    .get(m.dimension.clamp(0, 2) as usize)
+                    .copied().unwrap_or(0),
+                offhand: m.piglin.offhand.as_ref()
+                    .map(|(n, _)| n.clone()),
+                inventory: m.piglin.inventory.iter()
+                    .map(|(n, c)| (n.clone(), *c as i32))
+                    .collect(),
+                admire_until: m.admire_until,
+                named: m.custom_name.is_some(),
+                pushed_by: m.pushed_by.unwrap_or(0),
+            });
+        }
+        // Real block grid around the snapshot mobs, one
+        // per dimension present in the batch -- but only
+        // rebuilt/resent when the sidecar's cached grid no
+        // longer covers this batch at the current revision
+        // (geometry+revision cache; see
+        // `bedrock_grid_should_send`). The old code rebuilt
+        // and resent the full grid every 6 ticks whether
+        // anything had changed or not.
+        let mut dims: Vec<i32> = snaps.iter()
+            .map(|s| s.dimension).collect();
+        dims.sort_unstable();
+        dims.dedup();
+        let mut grids: Vec<bedrock::BlockGrid> = Vec::new();
+        let mut sent_keys: Vec<(i32, BedrockGridKey)> =
+            Vec::new();
+        for dim in dims {
+            let (origin, size, lo, hi) =
+                Self::bedrock_grid_bounds(dim, &snaps, &players);
+            // Revision is only worth reading when the sent
+            // shape could be reused at all.
+            let revision_current = match self
+                .bedrock_grid_sent.get(&dim)
+            {
+                Some(sent) if Self::bedrock_grid_shape_reusable(
+                    &sent.key, origin, size, lo, hi) =>
+                {
+                    Self::bedrock_grid_key(
+                        &world, dim,
+                        sent.key.origin, sent.key.size)
+                        == sent.key
+                }
+                _ => false,
+            };
+            if !Self::bedrock_grid_should_send(
+                self.bedrock_grid_sent.get(&dim),
+                origin, size, lo, hi,
+                revision_current, ctx.tick)
+            {
+                continue;
+            }
+            // Key snapshot taken before the build: a chunk
+            // load/edit racing the build makes the next
+            // tick's key differ from the recorded one, so
+            // the grid is resent then -- never the reverse
+            // (a stale grid recorded as current).
+            let key = Self::bedrock_grid_key(
+                &world, dim, origin, size);
+            let scratch = self.bedrock_grid_scratch
+                .entry(dim).or_default();
+            grids.push(Self::bedrock_block_grid(
+                &world, dim, origin, size, scratch));
+            sent_keys.push((dim, key));
+        }
         let params = bedrock::TickParams {
             day: (0..12000).contains(&ctx.time_of_day),
             time_of_day: ctx.time_of_day,
@@ -43074,6 +44695,21 @@ impl Game {
         // hide/celebrate goals.
         let mut items: Vec<bedrock::ItemSnapshot> = Vec::new();
         let mut raid_dims: Vec<i32> = Vec::new();
+        // Batch positions indexed once: the old shape
+        // scanned all (up to 128) snapshots with a sqrt
+        // per ground item, which is the wrong product at
+        // thousands of dropped items. Cell 48 = 2x the
+        // 24-block radius, so a grid query probes at most
+        // 8 cells; the grid only builds when there are
+        // enough items to amortise it. Item order in the
+        // output is unchanged.
+        let total_items: usize = self.dims.iter()
+            .map(|d| d.items.len()).sum();
+        let snap_index = entities::NearIndex::build(
+            snaps.iter().map(|sn| (sn.dimension, sn.pos))
+                .collect(),
+            48.0,
+            total_items > 256 && snaps.len() > 32);
         for dim in self.dims.iter() {
             if dim.raid.is_some() {
                 if let Some(first) = dim.mobs.first() {
@@ -43082,15 +44718,15 @@ impl Game {
                     raid_dims.push(first.dimension);
                 }
             }
+            if items.len() >= 128 {
+                continue;
+            }
             for it in dim.items.iter() {
                 if it.dead || items.len() >= 128 {
                     continue;
                 }
-                let near = snaps.iter().any(|sn| {
-                    sn.dimension == it.dimension
-                        && entities::dist(sn.pos, it.position)
-                            <= 24.0
-                });
+                let near = snap_index.any_within(
+                    it.dimension, it.position, 24.0);
                 if near {
                     items.push(bedrock::ItemSnapshot {
                         id: it.runtime_id,
@@ -43103,11 +44739,33 @@ impl Game {
                 }
             }
         }
-        match bedrock::tick_decisions(
+        let outcome = bedrock::tick_decisions(
             ctx.tick, &params, &snaps, &players, &grids,
             &items, &raid_dims,
-        ) {
-            Ok(decisions) => {
+        );
+        // Return the grids' buffers to the per-dimension
+        // scratch for the next rebuild, whatever happened.
+        for grid in grids {
+            let scratch = self.bedrock_grid_scratch
+                .entry(grid.dimension).or_default();
+            scratch.cells = grid.cells;
+            scratch.palette = grid.palette;
+        }
+        match outcome {
+            Ok((decisions, request_sent)) => {
+                // Record the grids as sidecar-cached only
+                // when this request was actually handed to
+                // the worker (not standing decisions while
+                // a previous request is still pending).
+                if request_sent {
+                    for (dim, key) in sent_keys {
+                        self.bedrock_grid_sent.insert(
+                            dim,
+                            BedrockGridSent {
+                                key, tick: ctx.tick,
+                            });
+                    }
+                }
                 static MOBAI_LIVE_LOGGED: std::sync::atomic::AtomicBool =
                     std::sync::atomic::AtomicBool::new(false);
                 if !MOBAI_LIVE_LOGGED.swap(
@@ -43118,11 +44776,15 @@ impl Game {
                          (movement/combat/targeting)",
                         snaps.len()));
                 }
+                // Through the DimState id index, not a
+                // linear mob scan per decision per
+                // dimension (128 decisions x thousands of
+                // mobs). Ids are unique per dimension by
+                // the allocator invariant `mob_index`
+                // documents, so the mob found is the same.
                 for d in decisions {
                     for dim in self.dims.iter_mut() {
-                        if let Some(m) = dim.mobs.iter_mut()
-                            .find(|m| m.runtime_id == d.id)
-                        {
+                        if let Some(m) = dim.find_mob_mut(d.id) {
                             m.bedrock_decision = Some(d);
                             break;
                         }
@@ -43130,6 +44792,12 @@ impl Game {
                 }
             }
             Err(e) => {
+                // The sidecar may have restarted with an
+                // empty grid cache (or never received the
+                // grids above): forget what it was believed
+                // to cache so the next tick resends a full
+                // grid instead of pathing over air forever.
+                self.bedrock_grid_sent.clear();
                 if !e.contains("cooldown") {
                     log_line(format!(
                         "[mobai] [!] mobai=bedrock                          unavailable: {e}; mob AI idle this \
@@ -43157,11 +44825,46 @@ impl Game {
         // everything, sidecar never spawns. Exact
         // selection: a sidecar failure leaves bedrock mobs
         // idle -- java never silently decides instead.
+        // Plugin AI is independent of the vanilla engine
+        // selection and of `mob-ai-enabled`: restore tagged
+        // mobs when the registry changes, never stamp over a
+        // plugin/none-owned mob, and tick plugin mobs even
+        // with vanilla mob AI off (below).
+        if self.plugins_any
+            && self.plugins.ai_registry_len()
+                != self.plugin_ai_registry_len
+        {
+            self.plugin_ai_registry_len =
+                self.plugins.ai_registry_len();
+            self.restore_plugin_ai();
+        }
+        // One player-position index for the prepass and
+        // the per-dimension near partition below, instead
+        // of each mob scanning every player (twice, in
+        // the partition's case). Grid only at scale.
+        let any_mobs = self.dims.iter()
+            .any(|d| !d.mobs.is_empty());
+        let view_index = entities::NearIndex::build(
+            if any_mobs {
+                views.iter()
+                    .map(|v| (v.dimension, v.position)).collect()
+            } else {
+                Vec::new()
+            },
+            sim_blocks,
+            views.len() > 96);
         if mob_ai && cfg.mobai() == GenerationEngine::Bedrock {
-            self.bedrock_entity_prepass(&ctx, &views, sim_blocks);
+            self.bedrock_entity_prepass(
+                &ctx, &views, sim_blocks, &view_index);
         } else if mob_ai {
             for dim in self.dims.iter_mut() {
                 for m in dim.mobs.iter_mut() {
+                    if matches!(m.ai_owner,
+                                entities::AiOwner::Plugin
+                                | entities::AiOwner::None)
+                    {
+                        continue;
+                    }
                     m.ai_owner = entities::AiOwner::Java;
                     m.bedrock_decision = None;
                 }
@@ -43172,37 +44875,54 @@ impl Game {
                 .enumerate()
                 .map(|(dim_idx_, dim)| {
                     let mut events = Vec::new();
-                    if mob_ai && !dim.mobs.is_empty() {
+                    let plugin_mobs = dim.mobs.iter().any(|m|
+                        matches!(m.ai_owner,
+                                 entities::AiOwner::Plugin
+                                 | entities::AiOwner::None));
+                    if (mob_ai || plugin_mobs)
+                        && !dim.mobs.is_empty() {
                         // Simulation distance: only mobs near a player
                         // in this dimension tick their AI.
-                        let dim_views: Vec<&PlayerView> = views.iter()
-                            .filter(|v| v.dimension == dim_idx_ as i32)
-                            .collect();
-                        if !dim_views.is_empty() {
+                        if view_index.any_in_dim(dim_idx_ as i32) {
+                            // One near/far verdict per mob,
+                            // reused by the partition: the old
+                            // shape scanned every player in
+                            // the dimension twice per mob
+                            // (once for `any_far`, once to
+                            // partition), each check a sqrt.
                             // Partition only when some mob is
                             // actually far: the common all-near
                             // case used to move every Mob into
                             // a fresh Vec and back each tick.
-                            let any_far = dim.mobs.iter().any(|m| {
-                                m.short != "ender_dragon"
-                                && !dim_views.iter().any(|v| {
-                                    entities::dist(
-                                        m.position, v.position)
-                                        <= sim_blocks
-                                })
-                            });
+                            // Vanilla mobs stay frozen when
+                            // mob AI is off: only plugin/none
+                            // mobs enter the tick then.
+                            let near_flags: Vec<bool> = dim.mobs
+                                .iter().map(|m| {
+                                    (mob_ai || matches!(m.ai_owner,
+                                        entities::AiOwner::Plugin
+                                        | entities::AiOwner::None))
+                                    && (m.short == "ender_dragon"
+                                        || view_index.any_within(
+                                            dim_idx_ as i32,
+                                            m.position, sim_blocks))
+                                }).collect();
+                            let any_far = near_flags.iter()
+                                .any(|near| !near);
                             let (mut near, far): (Vec<Mob>, Vec<Mob>) =
                                 if any_far {
-                                    std::mem::take(&mut dim.mobs)
-                                        .into_iter()
-                                        .partition(|m| {
-                                            m.short == "ender_dragon"
-                                            || dim_views.iter().any(|v| {
-                                                entities::dist(
-                                                    m.position, v.position)
-                                                    <= sim_blocks
-                                            })
-                                        })
+                                    let (near_i, far_i):
+                                        (Vec<(usize, Mob)>,
+                                         Vec<(usize, Mob)>) =
+                                        std::mem::take(&mut dim.mobs)
+                                            .into_iter().enumerate()
+                                            .partition(|(i, _)| {
+                                                near_flags[*i]
+                                            });
+                                    (near_i.into_iter()
+                                         .map(|(_, m)| m).collect(),
+                                     far_i.into_iter()
+                                         .map(|(_, m)| m).collect())
                                 } else {
                                     (std::mem::take(&mut dim.mobs),
                                      Vec::new())
@@ -43682,10 +45402,21 @@ impl Game {
                 knockback_strength,
             } => {
                 if let Some(addr) = self.addr_by_runtime(player_id) {
-                    self.damage_player_from(
+                    let dealt = self.damage_player_from(
                         addr, amount, &cause, knockback_from);
+                    // Knockback only when the hit actually
+                    // landed (not i-frames / shield / creative),
+                    // except knockback-only events (wind burst,
+                    // amount 0) whose whole effect is the push.
                     if let Some(from) = knockback_from {
-                        self.knockback_player(addr, from, knockback_strength);
+                        if dealt > 0.0 || amount <= 0.0 {
+                            let blast = matches!(
+                                cause.as_str(),
+                                "explosion" | "wind_burst");
+                            self.knockback_player(
+                                addr, from, knockback_strength,
+                                blast);
+                        }
                     }
                 }
             }
@@ -44683,9 +46414,26 @@ impl Game {
                         .projectiles
                         .iter()
                         .find(|p| p.runtime_id == id)
-                        .map(|p| (d, entity_wire_y_offset(&p.kind)))
+                        .map(|p| (d, entity_wire_y_offset(&p.kind),
+                                  p.velocity))
                 });
-                if let Some((dim, kind_offset)) = found {
+                if let Some((dim, kind_offset, vel)) = found {
+                    // Rotation must track velocity (same
+                    // convention as add_actor_packet: yaw 0 =
+                    // +Z, pitch positive looking down).
+                    // Sending 0/0/0 every tick snapped the
+                    // arrow model back to facing south,
+                    // horizontal -- the visible crooked arrow.
+                    let (vx, vy, vz) =
+                        (vel[0] as f32, vel[1] as f32, vel[2] as f32);
+                    let yaw = if vx != 0.0 || vz != 0.0 {
+                        (-vx).atan2(vz).to_degrees()
+                    } else {
+                        0.0
+                    };
+                    let pitch = (-vy)
+                        .atan2((vx * vx + vz * vz).sqrt())
+                        .to_degrees();
                     let packet = move_actor_absolute_raw(
                         id,
                         (
@@ -44694,9 +46442,9 @@ impl Game {
                             position[2] as f32,
                         ),
                         on_ground,
-                        0.0,
-                        0.0,
-                        0.0,
+                        pitch,
+                        yaw,
+                        yaw,
                     );
                     self.broadcast(packet, None, Some(dim));
                 }
@@ -44783,20 +46531,56 @@ impl Game {
         }
     }
 
-    fn knockback_player(&mut self, addr: SocketAddr, from: [f64; 3], strength: f64) {
+    fn knockback_player(&mut self, addr: SocketAddr, from: [f64; 3], strength: f64, blast: bool) {
+        if !(strength > 0.0) || !strength.is_finite() {
+            return;
+        }
         let (packet, dim) = {
             let player = match self.players.get_mut(&addr) {
                 Some(p) => p,
                 None => return,
             };
-            let dx = player.state.position.0 as f64 - from[0];
-            let dz = player.state.position.2 as f64 - from[2];
-            let len = (dx * dx + dz * dz).sqrt().max(0.001);
-            player.state.velocity = (
-                (dx / len * strength) as f32,
-                0.4,
-                (dz / len * strength) as f32,
-            );
+            // Vanilla: melee knockback halves existing motion
+            // and adds the impulse (vertical capped at the
+            // strength, falling targets are only slowed);
+            // blast impulse is the full 3D direction. The old
+            // absolute set with fixed vy 0.4 launched every
+            // victim identically, ignored knockback
+            // resistance (netherite/attribute), and popped
+            // even zero-strength hits into the air.
+            let current = [
+                player.state.velocity.0 as f64,
+                player.state.velocity.1 as f64,
+                player.state.velocity.2 as f64,
+            ];
+            let pos = [
+                player.state.position.0 as f64,
+                player.state.position.1 as f64,
+                player.state.position.2 as f64,
+            ];
+            let resistance = player.knockback_resistance();
+            let v = if blast {
+                crate::inventory::gameplay::apply_blast_impulse(
+                    current, from,
+                    [pos[0], pos[1] + 0.9, pos[2]],
+                    strength, resistance)
+            } else {
+                crate::inventory::gameplay::apply_knockback(
+                    current, from, pos, strength, resistance)
+            };
+            player.state.velocity =
+                (v[0] as f32, v[1] as f32, v[2] as f32);
+            // Simulated positions no longer raise the fall
+            // peak, so seed it with the launch apex
+            // (vy^2 / 2g, g=0.08) the client will reach.
+            if v[1] > 0.0 {
+                let apex = pos[1] as f32
+                    + (v[1] * v[1] / 0.16) as f32;
+                player.fall_peak_y = Some(
+                    player.fall_peak_y
+                        .map_or(apex, |p| p.max(apex)));
+                player.fall_airborne = true;
+            }
             (set_actor_motion_packet(
                 player.runtime_id(), player.state.velocity),
              player.dimension)
@@ -45380,7 +47164,8 @@ impl Game {
                             dealt,
                         );
                         self.knockback_player(
-                            target, apos3, result.knockback);
+                            target, apos3, result.knockback,
+                            false);
                         if result.fire_ticks > 0 {
                             self.ignite_player(
                                 target, result.fire_ticks);
@@ -45923,9 +47708,15 @@ impl CommandWorld for CmdCtx<'_> {
     ) -> Option<BlockPos> {
         if dimension != 0 {
             // Dimension structures (fortress/bastion/end city...).
+            // Search regions around the PLAYER, not the world
+            // origin (the old -4..=4 window meant /locate
+            // end_city from the outer islands found nothing or
+            // a city thousands of blocks behind the player).
+            let centre_rx = (from.0 as i32).div_euclid(16 * 27);
+            let centre_rz = (from.2 as i32).div_euclid(16 * 27);
             let mut best: Option<(i64, BlockPos)> = None;
-            for rx in -4..=4 {
-                for rz in -4..=4 {
+            for rx in centre_rx - 6..=centre_rx + 6 {
+                for rz in centre_rz - 6..=centre_rz + 6 {
                     if let Some((ox, oz)) = dimensions::dimension_structure_origin(
                         structure,
                         rx,
@@ -46822,6 +48613,7 @@ impl Game {
                     if let Some(player) = self.players.get_mut(&addr) {
                         player.spawnpoint = Some(position);
                         player.spawnpoint_dimension = dimension;
+                        player.spawnpoint_kind = 0;
                     }
                 }
             }
@@ -46835,7 +48627,7 @@ impl Game {
             }
             Effect::SetWeather { weather, .. } => {
                 if self.config().weather_enabled {
-                    self.weather = weather;
+                    self.set_weather_broadcast(&weather);
                     self.last_weather_change = self.total_ticks;
                 } else {
                     log_line("[weather] /weather refused:                               weather-enabled=false");
@@ -53316,5 +55108,261 @@ mod block_drop_selection_tests {
         assert!(src.contains(
             "states: self.block_states_at("));
         assert!(src.contains("&cell.states, roll, true"));
+    }
+}
+
+
+#[cfg(test)]
+mod mob_grid_geometry_tests {
+    use super::{BedrockGridKey, BedrockGridSent, Game, World};
+
+    fn contains(
+        origin: [i32; 3], size: [usize; 3], pos: [f64; 3],
+    ) -> bool {
+        (0..3).all(|a| {
+            pos[a].floor() as i32 >= origin[a]
+                && (pos[a].floor() as i32)
+                    < origin[a] + size[a] as i32
+        })
+    }
+
+    #[test]
+    fn platform_mobs_stay_in_grid_despite_deep_fish() {
+        // Live 2026-12-24: fish y~49, player + summoned
+        // zombie/creeper/villager on a y=120 platform.
+        // Old geometry put the grid at y~67-103 and the
+        // land mobs froze (moves=0 in 20s).
+        let lo = [-27.0, 49.0, -16.0];
+        let hi = [57.0, 121.0, 48.0];
+        let focus = [15.5, 121.0, 11.5];
+        let (origin, size) =
+            Game::bedrock_grid_geometry(lo, hi, focus);
+        assert!(size[0] * size[1] * size[2] <= 420_000,
+            "cell budget: {size:?}");
+        assert!(contains(origin, size, focus),
+            "player in grid: {origin:?} {size:?}");
+        assert!(contains(origin, size, [25.5, 121.0, 11.5]),
+            "platform mob in grid: {origin:?} {size:?}");
+        assert!(contains(origin, size, [15.5, 120.0, 11.5]),
+            "platform block in grid: {origin:?} {size:?}");
+        assert!(contains(origin, size, [0.5, 49.0, 0.5]),
+            "deep fish in grid: {origin:?} {size:?}");
+    }
+
+    #[test]
+    fn surface_batch_keeps_full_xz_and_height() {
+        let lo = [-48.0, 49.0, -52.0];
+        let hi = [79.0, 65.0, 75.0];
+        let focus = [15.5, 65.0, 11.5];
+        let (origin, size) =
+            Game::bedrock_grid_geometry(lo, hi, focus);
+        assert!(size[0] * size[1] * size[2] <= 420_000);
+        assert!(contains(origin, size, focus));
+        assert!(contains(origin, size, [25.5, 63.0, 11.5]));
+        assert!(size[1] >= 25);
+    }
+
+    #[test]
+    fn mountain_player_not_sacrificed_for_xz_margin() {
+        // Player y=110, fish y=60, wide XZ spread.
+        let lo = [-40.0, 60.0, -40.0];
+        let hi = [70.0, 110.0, 70.0];
+        let focus = [15.5, 110.0, 11.5];
+        let (origin, size) =
+            Game::bedrock_grid_geometry(lo, hi, focus);
+        assert!(size[0] * size[1] * size[2] <= 420_000,
+            "cell budget: {size:?}");
+        assert!(contains(origin, size, focus),
+            "player in grid: {origin:?} {size:?}");
+        assert!(contains(origin, size, [25.5, 110.0, 11.5]),
+            "mountain mob in grid: {origin:?} {size:?}");
+    }
+
+    fn sent_key(
+        origin: [i32; 3], size: [usize; 3],
+    ) -> BedrockGridSent {
+        BedrockGridSent {
+            key: BedrockGridKey {
+                dimension: 0, origin, size,
+                columns: Vec::new(),
+            },
+            tick: 100,
+        }
+    }
+
+    #[test]
+    fn grid_cache_reuses_unchanged_and_near_geometry() {
+        // Sent grid [-40,60,-40] 81x25x81 at tick 100.
+        let sent = sent_key([-40, 60, -40], [81, 25, 81]);
+        let lo = [-2.0, 64.0, -2.0];
+        let hi = [2.0, 65.0, 2.0];
+        // Identical geometry + current revision: never
+        // resend, however long ago it was sent (the old
+        // code rebuilt/resent every 6 ticks).
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-40, 60, -40], [81, 25, 81],
+            lo, hi, true, 100_000));
+        // Desired geometry drifted 8 XZ / 4 Y, batch still
+        // inside the sent grid: reuse.
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-32, 64, -48], [81, 25, 81],
+            lo, hi, true, 100_000));
+        // Sent grid is a superset of the desired one
+        // (batch shrank): reuse regardless of drift.
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-20, 64, -20], [41, 17, 41],
+            lo, hi, true, 100_000));
+        // Drifted past the reuse window: rebuild once the
+        // 6-tick throttle has elapsed, not before (batch
+        // is still inside the sent grid, so no emergency).
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-20, 60, -40], [81, 25, 81],
+            lo, hi, true, 103));
+        assert!(Game::bedrock_grid_should_send(
+            Some(&sent), [-20, 60, -40], [81, 25, 81],
+            lo, hi, true, 106));
+        // No sent grid (first tick / after a sidecar
+        // error cleared the cache): send immediately.
+        assert!(Game::bedrock_grid_should_send(
+            None, [-40, 60, -40], [81, 25, 81],
+            lo, hi, false, 101));
+    }
+
+    #[test]
+    fn grid_cache_revision_and_coverage_rules() {
+        let sent = sent_key([-40, 60, -40], [81, 25, 81]);
+        let lo = [-2.0, 64.0, -2.0];
+        let hi = [2.0, 65.0, 2.0];
+        // Stale revision (block edit / chunk load / epoch)
+        // with identical geometry: coalesced by the
+        // throttle, resent at 6 ticks -- constant edits
+        // cannot force a rebuild every tick.
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-40, 60, -40], [81, 25, 81],
+            lo, hi, false, 105));
+        assert!(Game::bedrock_grid_should_send(
+            Some(&sent), [-40, 60, -40], [81, 25, 81],
+            lo, hi, false, 106));
+        // Coverage emergency: batch teleported outside the
+        // sent grid but inside the desired one -- resend
+        // immediately, throttle or not, so mobs do not
+        // path over outside-grid air.
+        let far_lo = [200.0, 64.0, 200.0];
+        let far_hi = [204.0, 65.0, 204.0];
+        assert!(Game::bedrock_grid_should_send(
+            Some(&sent), [160, 60, 160], [81, 25, 81],
+            far_lo, far_hi, false, 101));
+        // Batch outside both grids (trimmed geometry):
+        // no emergency, throttle still applies, so this
+        // cannot rebuild every tick.
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-40, 60, -40], [81, 25, 81],
+            far_lo, far_hi, false, 101));
+    }
+
+    #[test]
+    fn grid_key_tracks_block_edits() {
+        // Revision key over a small geometry: stable while
+        // nothing changes, different after a block edit in
+        // a covered column (edit-version bump), and an
+        // edit outside the geometry does not invalidate it.
+        let world = World::new(12345);
+        let origin = [-16, 60, -16];
+        let size = [33, 25, 33];
+        let before = Game::bedrock_grid_key(
+            &world, 0, origin, size);
+        assert_eq!(before, Game::bedrock_grid_key(
+            &world, 0, origin, size));
+        let stone = super::registry()
+            .runtime_id("minecraft:stone", &[]);
+        world.set_block(500, 64, 500, 0,
+                        "minecraft:stone", stone);
+        assert_eq!(before, Game::bedrock_grid_key(
+            &world, 0, origin, size),
+            "far edit must not invalidate the grid");
+        world.set_block(0, 64, 0, 0,
+                        "minecraft:stone", stone);
+        assert_ne!(before, Game::bedrock_grid_key(
+            &world, 0, origin, size),
+            "edit inside the grid must invalidate it");
+    }
+}
+
+#[cfg(test)]
+mod movement_coalescer_tests {
+    use super::{movement_batches, MovementCoalescer, SharedPacket};
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+
+    fn addr(port: u16) -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], port))
+    }
+
+    fn pkt(byte: u8) -> SharedPacket {
+        Arc::from(vec![byte].into_boxed_slice())
+    }
+
+    #[test]
+    fn repeated_inputs_coalesce_to_one_entry_per_actor() {
+        let mut c = MovementCoalescer::default();
+        for _ in 0..20 {
+            c.mark(addr(1));
+        }
+        c.mark(addr(2));
+        c.mark(addr(1));
+        assert_eq!(c.take(), vec![addr(1), addr(2)]);
+        assert!(c.is_empty());
+        assert!(c.take().is_empty());
+    }
+
+    #[test]
+    fn forced_movement_removes_dirty_entry() {
+        // broadcast_movement(force) removes before sending
+        // immediately, so the tick flush cannot resend a
+        // snapshot queued before a teleport/correction.
+        let mut c = MovementCoalescer::default();
+        c.mark(addr(1));
+        c.mark(addr(2));
+        c.remove(addr(1));
+        assert_eq!(c.take(), vec![addr(2)]);
+    }
+
+    #[test]
+    fn one_batch_per_recipient_excluding_self_dimension_unspawned() {
+        let actors = vec![
+            (addr(1), 0, pkt(1)),
+            (addr(2), 0, pkt(2)),
+            (addr(3), -1, pkt(3)),
+        ];
+        let recipients = vec![
+            (addr(1), 0, true),
+            (addr(2), 0, true),
+            (addr(3), -1, true),
+            (addr(4), 0, false),
+            (addr(5), 0, true),
+        ];
+        let batches = movement_batches(&actors, &recipients);
+        // addr(4) unspawned: no batch. addr(3) alone in
+        // its dimension: no batch (only itself moved).
+        assert_eq!(batches.len(), 3);
+        let bytes = |b: &Vec<SharedPacket>| {
+            b.iter().map(|p| p[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(batches[0].0, addr(1));
+        assert_eq!(bytes(&batches[0].1), vec![2]);
+        assert_eq!(batches[1].0, addr(2));
+        assert_eq!(bytes(&batches[1].1), vec![1]);
+        assert_eq!(batches[2].0, addr(5));
+        assert_eq!(bytes(&batches[2].1), vec![1, 2]);
+    }
+
+    #[test]
+    fn batch_shares_actor_packet_allocations() {
+        let actors = vec![(addr(1), 0, pkt(7))];
+        let recipients = vec![(addr(2), 0, true), (addr(3), 0, true)];
+        let batches = movement_batches(&actors, &recipients);
+        assert_eq!(batches.len(), 2);
+        assert!(Arc::ptr_eq(&batches[0].1[0], &batches[1].1[0]));
+        assert!(Arc::ptr_eq(&batches[0].1[0], &actors[0].2));
     }
 }

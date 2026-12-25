@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://exbypixel.github.io/VeloRS/sitemap.xml

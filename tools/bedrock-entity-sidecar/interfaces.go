@@ -13,8 +13,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/bedrock-bedrock/entity/behavior"
-	"github.com/bedrock-bedrock/entity/path"
+	"github.com/helix-bedrock/entity/behavior"
+	"github.com/helix-bedrock/entity/path"
 )
 
 func (m *mob) kindIs(kinds ...string) bool {
@@ -469,9 +469,10 @@ func (m *mob) SpeedModifier(on bool, amount float32) {}
 func (m *mob) Chargeable(it behavior.Item) bool {
 	return strings.Contains(it.Name, "crossbow")
 }
-func (m *mob) Charged(it behavior.Item) bool { return false }
+func (m *mob) Charged(it behavior.Item) bool { return m.crossbowCharged }
 func (m *mob) ChargeTick(it behavior.Item)   {}
 func (m *mob) LoadCharge(it, ammo behavior.Item) behavior.Item {
+	m.crossbowCharged = true
 	return it
 }
 
@@ -1324,7 +1325,7 @@ func (m *mob) SetFlameCount(n int32) { m.flameCount = n }
 func (m *mob) SetSitting(on bool) {
 	v := on
 	m.sittingSet = &v
-	m.flags[behavior.FlagSitting] = on
+	m.setFlag(behavior.FlagSitting, on)
 }
 func (m *mob) dragonCentre() behavior.Pos {
 	if m.snap.Home != nil {

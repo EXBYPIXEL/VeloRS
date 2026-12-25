@@ -1,0 +1,35 @@
+id = "scorehud"
+name = "ScoreHud"
+version = "1.0.0"
+api = "0.1"
+authors = ["RohaM"]
+description = "ScoreHud-style sidebar scoreboard with live placeholder tags"
+load = "postworld"
+
+[runtime]
+kind = "subprocess"
+entry = "main.php"
+
+[[commands]]
+name = "scorehud"
+description = "Toggle, reload or inspect the ScoreHud sidebar"
+usage = "/scorehud [toggle|reload|status]"
+permission = "scorehud.use"
+params = ["action:string:optional"]
+
+[permissions."scorehud.use"]
+description = "Toggle the ScoreHud sidebar"
+default = "everyone"
+
+[permissions."scorehud.admin"]
+description = "Reload and inspect ScoreHud"
+default = "op"
+children = ["scorehud.use"]
+
+[capabilities]
+player_read = true
+world_read = true
+ui_scoreboard = true
+kv = true
+config = true
+scheduler = true

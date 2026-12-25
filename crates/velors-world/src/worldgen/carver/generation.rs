@@ -240,7 +240,7 @@ mod tests {
         "y":{"type":"minecraft:uniform","min_inclusive":{"absolute":0},"max_inclusive":{"absolute":64}},
         "thickness":{"type":"minecraft:uniform","min_inclusive":0.5,"max_exclusive":1.5},
         "room_vertical_radius_multiplier":{"type":"minecraft:uniform","min_inclusive":0.5,"max_exclusive":1.0},
-        "velorstal_radius_multiplier":{"type":"minecraft:uniform","min_inclusive":0.5,"max_exclusive":1.0},
+        "horizontal_radius_multiplier":{"type":"minecraft:uniform","min_inclusive":0.5,"max_exclusive":1.0},
         "vertical_radius_multiplier":{"type":"minecraft:uniform","min_inclusive":0.5,"max_exclusive":1.0},
         "floor_level":{"type":"minecraft:uniform","min_inclusive":-1.0,"max_exclusive":-0.5}}"#;
 

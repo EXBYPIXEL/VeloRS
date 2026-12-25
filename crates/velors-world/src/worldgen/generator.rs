@@ -7187,7 +7187,7 @@ mod tests {
                         "count": 2,
                         "thickness": 1.0,
                         "room_vertical_radius_multiplier": 1.0,
-                        "velorstal_radius_multiplier": 1.0,
+                        "horizontal_radius_multiplier": 1.0,
                         "vertical_radius_multiplier": 1.0,
                         "floor_level": -0.7
                     }),
@@ -7207,7 +7207,7 @@ mod tests {
                             "distance_factor": 1.0,
                             "thickness": 1.0,
                             "width_smoothness": 3,
-                            "velorstal_radius_factor": 1.0,
+                            "horizontal_radius_factor": 1.0,
                             "vertical_radius_default_factor": 1.0,
                             "vertical_radius_center_factor": 0.0,
                             "y_scale": 3.0
@@ -8720,7 +8720,7 @@ mod tests {
                     },
                     "thickness": {"type": "minecraft:uniform", "min_inclusive": 0.6, "max_exclusive": 1.4},
                     "room_vertical_radius_multiplier": {"type": "minecraft:uniform", "min_inclusive": 0.5, "max_exclusive": 1.0},
-                    "velorstal_radius_multiplier": {"type": "minecraft:uniform", "min_inclusive": 0.6, "max_exclusive": 1.0},
+                    "horizontal_radius_multiplier": {"type": "minecraft:uniform", "min_inclusive": 0.6, "max_exclusive": 1.0},
                     "vertical_radius_multiplier": {"type": "minecraft:uniform", "min_inclusive": 0.6, "max_exclusive": 1.0},
                     "floor_level": {"type": "minecraft:uniform", "min_inclusive": -1.0, "max_exclusive": -0.5}
                 }),

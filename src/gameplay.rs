@@ -1237,9 +1237,9 @@ fn log_registry_once(key: &str, reason: String) {
         Err(poisoned) => poisoned.into_inner().insert(key.to_string()),
     };
     if first {
-        eprintln!(
+        crate::console::log(crate::console::Level::Warn, format!(
             "gameplay: enchant registry: {reason}; \
-             the affected Velors magnitude reads 0");
+             the affected Velors magnitude reads 0"));
     }
 }
 
@@ -1723,7 +1723,18 @@ pub fn melee_attack(
         + sprinting as i32 as f64;
     AttackResult {
         damage: damage.max(0.5),
-        knockback: 0.4 + 0.5 * kb_levels,
+        // Vanilla composition: the base hurt knockback (0.4)
+        // lands first, then the sprint/enchant extra
+        // (0.5/level) halves the motion again before adding.
+        // From rest that is 0.4 plain, 0.2 + 0.5/level with
+        // extra levels (sprint 0.7, Knockback II 1.2,
+        // sprint+KB II 1.7) -- not a single 0.4 + 0.5/level
+        // impulse, which flung victims measurably farther.
+        knockback: if kb_levels > 0.0 {
+            0.2 + 0.5 * kb_levels
+        } else {
+            0.4
+        },
         fire_ticks: fire_aspect_ticks(enchants),
         critical,
     }
@@ -1748,7 +1759,7 @@ pub fn knockback_velocity(
     knockback_resistance: f64,
 ) -> [f64; 3] {
     if !strength.is_finite()
-        || strength < 0.0
+        || strength <= 0.0
         || knockback_resistance.is_nan()
     {
         return [0.0; 3];
@@ -1765,6 +1776,90 @@ pub fn knockback_velocity(
     let kept = 1.0 - knockback_resistance.clamp(0.0, 1.0);
     let scale = strength * kept;
     [dir.x * scale, 0.4 * kept, dir.z * scale]
+}
+
+/// Vanilla knockback applied to a living entity's current
+/// velocity (PocketMine `Living::knockBack`, same shape as
+/// Java `LivingEntity.knockback`): existing motion is halved,
+/// then the horizontal impulse `dir * strength` is added;
+/// vertical becomes `min(0.4, vy / 2 + strength)` after
+/// resistance scaling, so a grounded target pops at the
+/// strength (0.4 for a plain hit) while a fast-falling target
+/// is only slowed, never launched upward. Strength 0 (or a
+/// corrupt strength/resistance/direction) leaves velocity
+/// untouched -- the old absolute-set path launched targets
+/// at vy 0.4 even for zero-strength hits.
+pub fn apply_knockback(
+    current: [f64; 3],
+    from: [f64; 3],
+    target: [f64; 3],
+    strength: f64,
+    knockback_resistance: f64,
+) -> [f64; 3] {
+    if !strength.is_finite()
+        || strength <= 0.0
+        || knockback_resistance.is_nan()
+        || current.iter().any(|v| !v.is_finite())
+    {
+        return current;
+    }
+    let dir = velors_core::geometry::Vec3::new(
+        target[0] - from[0], target[1] - from[1], target[2] - from[2],
+    ).velorstal().normalize();
+    if !dir.x.is_finite() || !dir.z.is_finite()
+        || (dir.x == 0.0 && dir.z == 0.0)
+    {
+        return current;
+    }
+    let kept = 1.0 - knockback_resistance.clamp(0.0, 1.0);
+    let scale = strength * kept;
+    [
+        current[0] / 2.0 + dir.x * scale,
+        // Vanilla vertical limit is a fixed 0.4
+        // (PocketMine DEFAULT_KNOCKBACK_VERTICAL_LIMIT, Java
+        // LivingEntity.knockback min(0.4, ...)), never the
+        // strength itself: capping at strength launched
+        // sprint hits at vy 0.9 and Knockback II at vy 1.4.
+        (current[1] / 2.0 + scale).min(0.4),
+        current[2] / 2.0 + dir.z * scale,
+    ]
+}
+
+/// Vanilla explosion/wind-burst impulse: velocity gains the
+/// full 3D direction from the blast centre to the victim
+/// centre times impact (no halving, no fixed vertical pop),
+/// so a blast below launches up and a blast above pushes
+/// down. Corrupt inputs leave velocity untouched.
+pub fn apply_blast_impulse(
+    current: [f64; 3],
+    centre: [f64; 3],
+    target_centre: [f64; 3],
+    impact: f64,
+    knockback_resistance: f64,
+) -> [f64; 3] {
+    if !impact.is_finite()
+        || impact <= 0.0
+        || knockback_resistance.is_nan()
+        || current.iter().any(|v| !v.is_finite())
+    {
+        return current;
+    }
+    let d = [
+        target_centre[0] - centre[0],
+        target_centre[1] - centre[1],
+        target_centre[2] - centre[2],
+    ];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if !len.is_finite() || len < 1e-9 {
+        return current;
+    }
+    let kept = 1.0 - knockback_resistance.clamp(0.0, 1.0);
+    let scale = impact * kept / len;
+    [
+        current[0] + d[0] * scale,
+        current[1] + d[1] * scale,
+        current[2] + d[2] * scale,
+    ]
 }
 
 /// Multiplayer attack validation the PvP branch was missing: same
@@ -2214,25 +2309,25 @@ fn velors_enchants() -> &'static velors_items::enchant::Enchantments {
         {
             Ok(Some(reg)) if !reg.list.is_empty() => reg,
             Ok(Some(_)) => {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "gameplay: enchant registry: with_entries \
                      accepted {entry_count} definitions but \
                      built an empty registry; all Velors \
-                     enchant magnitudes will read 0");
+                     enchant magnitudes will read 0"));
                 velors_items::enchant::Enchantments::default()
             }
             Ok(None) => {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "gameplay: enchant registry: with_entries \
                      returned None for {entry_count} definitions; \
-                     all Velors enchant magnitudes will read 0");
+                     all Velors enchant magnitudes will read 0"));
                 velors_items::enchant::Enchantments::default()
             }
             Err(error) => {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "gameplay: enchant registry: build failed \
                      for {entry_count} definitions: {error}; \
-                     all Velors enchant magnitudes will read 0");
+                     all Velors enchant magnitudes will read 0"));
                 velors_items::enchant::Enchantments::default()
             }
         };
@@ -2285,11 +2380,11 @@ fn velors_enchants() -> &'static velors_items::enchant::Enchantments {
                         }
                     });
                 if !present {
-                    eprintln!(
+                    crate::console::log(crate::console::Level::Warn, format!(
                         "gameplay: enchant registry: \
                          minecraft:{name} is missing its \
                          {component} effect definition; that \
-                         Velors magnitude will read 0");
+                         Velors magnitude will read 0"));
                 }
             }
         }
@@ -4241,13 +4336,56 @@ mod tests {
     fn pvp_attack_and_knockback() {
         let ench = vec![("sharpness".into(), 5), ("knockback".into(), 2)];
         let hit = melee_attack(Some("minecraft:diamond_sword"), &ench, false, true, 0, 0, "player");
-        // 7 + 3.0 sharpness = 10; kb 0.4 + 0.5*(2+1 sprint) = 1.9
+        // 7 + 3.0 sharpness = 10; kb vanilla-composed:
+        // 0.2 + 0.5*(2+1 sprint) = 1.7
         assert!((hit.damage - 10.0).abs() < 1e-9);
-        assert!((hit.knockback - 1.9).abs() < 1e-9);
+        assert!((hit.knockback - 1.7).abs() < 1e-9);
         let crit = melee_attack(Some("minecraft:diamond_sword"), &ench, true, false, 0, 0, "player");
         assert!(crit.critical && (crit.damage - 15.0).abs() < 1e-9);
         let v = knockback_velocity([0.0, 64.0, 0.0], [1.0, 64.0, 0.0], 0.4, 0.0);
         assert!((v[0] - 0.4).abs() < 1e-9 && (v[1] - 0.4).abs() < 1e-9);
+        // Zero strength: no impulse, no vertical pop.
+        assert_eq!(
+            knockback_velocity([0.0, 64.0, 0.0], [1.0, 64.0, 0.0], 0.0, 0.0),
+            [0.0; 3]);
+        // Vanilla apply: motion halved + impulse, vy capped
+        // at the fixed 0.4 vertical limit; a falling target
+        // is slowed, not
+        // launched; resistance scales the impulse.
+        let grounded = apply_knockback(
+            [0.2, 0.0, 0.0], [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
+            0.4, 0.0);
+        assert!((grounded[0] - 0.5).abs() < 1e-9);
+        assert!((grounded[1] - 0.4).abs() < 1e-9);
+        // Sprint-strength hit: horizontal 0.7, vy still
+        // capped at 0.4 (was vy 0.9, the fling bug).
+        let sprint = apply_knockback(
+            [0.0, 0.0, 0.0], [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
+            0.7, 0.0);
+        assert!((sprint[0] - 0.7).abs() < 1e-9);
+        assert!((sprint[1] - 0.4).abs() < 1e-9);
+        let falling = apply_knockback(
+            [0.0, -2.0, 0.0], [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
+            0.4, 0.0);
+        assert!((falling[1] - (-0.6)).abs() < 1e-9);
+        let resisted = apply_knockback(
+            [0.0, 0.0, 0.0], [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
+            0.4, 0.4);
+        assert!((resisted[0] - 0.24).abs() < 1e-9);
+        assert!((resisted[1] - 0.24).abs() < 1e-9);
+        assert_eq!(
+            apply_knockback(
+                [0.1, -0.5, 0.2], [0.0, 64.0, 0.0],
+                [1.0, 64.0, 0.0], 0.0, 0.0),
+            [0.1, -0.5, 0.2]);
+        // Blast: full 3D impulse, no halving, blast below
+        // launches up, blast above pushes down.
+        let up = apply_blast_impulse(
+            [0.0; 3], [0.0, 63.0, 0.0], [0.0, 64.9, 0.0], 1.0, 0.0);
+        assert!((up[1] - 1.0).abs() < 1e-9);
+        let down = apply_blast_impulse(
+            [0.0; 3], [0.0, 66.0, 0.0], [0.0, 64.9, 0.0], 1.0, 0.0);
+        assert!((down[1] + 1.0).abs() < 1e-9);
         // Cross-dimension / out-of-reach PvP rejected.
         assert!(!can_attack_player([0.0, 64.0, 0.0], 0, 0, false, [1.0, 64.0, 0.0], 1, 0, false, true));
         assert!(!can_attack_player([0.0, 64.0, 0.0], 0, 0, false, [10.0, 64.0, 0.0], 0, 0, false, true));
@@ -7976,16 +8114,16 @@ mod tests_bh_wave2_combat_looting_efficiency {
             Some("minecraft:diamond_sword"), &none,
             false, false, 2, 1, "other");
         assert_eq!(buffed.damage, 9.0);
-        // Knockback II attribute total 2 -> 0.4 + 0.5*2; sprint +1.
+        // Knockback II: vanilla-composed 0.2 + 0.5*2; sprint +1 level.
         let kb = vec![("knockback".to_string(), 2)];
         let hit = melee_attack(
             Some("minecraft:diamond_sword"), &kb,
             false, false, 0, 0, "other");
-        assert_eq!(hit.knockback, 1.4);
+        assert_eq!(hit.knockback, 1.2);
         let sprint = melee_attack(
             Some("minecraft:diamond_sword"), &kb,
             false, true, 0, 0, "other");
-        assert_eq!(sprint.knockback, 1.9);
+        assert_eq!(sprint.knockback, 1.7);
     }
 
     #[test]
@@ -11313,5 +11451,190 @@ mod tests_bh_mending_pick_two_pass {
         }];
         assert_eq!(mending_pick(&one, 0, 0.0), None);
         assert_eq!(mending_pick(&one, -3, 0.0), None);
+    }
+}
+
+/// One vanilla fishing catch. `enchant_levels` is set for
+/// treasure gear/book (enchanted as if level 22..=30);
+/// `remaining_permille` is set for damaged junk gear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FishingCatch {
+    pub item: &'static str,
+    pub category: &'static str,
+    pub enchant_levels: Option<(i32, i32)>,
+    pub damaged: bool,
+}
+
+fn fishing_pick<'a>(
+    roll: f64,
+    table: &[(&'a str, f64)],
+) -> &'a str {
+    let total: f64 = table.iter().map(|(_, w)| *w).sum();
+    let mut at = roll.clamp(0.0, 0.999_999) * total;
+    for (item, weight) in table {
+        if at < *weight {
+            return item;
+        }
+        at -= *weight;
+    }
+    table[table.len() - 1].0
+}
+
+/// Vanilla Bedrock fishing pools. Base category split is
+/// fish 85 / junk 10 / treasure 5; Luck of the Sea shifts
+/// junk (and a little fish) into treasure. Treasure needs
+/// open water: without it the treasure weight is removed
+/// and fish/junk renormalise, as in the loot table.
+pub fn fishing_catch(
+    category_roll: f64,
+    item_roll: f64,
+    luck_of_the_sea: i32,
+    jungle: bool,
+    open_water: bool,
+) -> FishingCatch {
+    let luck = luck_of_the_sea.clamp(0, 3) as usize;
+    let fish_w = [85.0, 84.848, 84.694, 84.536][luck];
+    let treasure_w = if open_water {
+        [5.0, 7.071, 9.184, 11.340][luck]
+    } else {
+        0.0
+    };
+    let junk_w = 100.0 - fish_w
+        - [5.0, 7.071, 9.184, 11.340][luck];
+    let category = fishing_pick(category_roll, &[
+        ("fish", fish_w),
+        ("junk", junk_w),
+        ("treasure", treasure_w),
+    ]);
+    match category {
+        "treasure" => {
+            // Bedrock: book 6/31, the other five 5/31 each.
+            let item = fishing_pick(item_roll, &[
+                ("minecraft:enchanted_book", 6.0),
+                ("minecraft:bow", 5.0),
+                ("minecraft:fishing_rod", 5.0),
+                ("minecraft:name_tag", 5.0),
+                ("minecraft:nautilus_shell", 5.0),
+                ("minecraft:saddle", 5.0),
+            ]);
+            FishingCatch {
+                item,
+                category,
+                enchant_levels: matches!(
+                    item,
+                    "minecraft:enchanted_book"
+                        | "minecraft:bow"
+                        | "minecraft:fishing_rod"
+                ).then_some((22, 30)),
+                damaged: false,
+            }
+        }
+        "junk" => {
+            let mut table: Vec<(&str, f64)> = vec![
+                ("minecraft:lily_pad", 17.0),
+                ("minecraft:leather", 10.0),
+                ("minecraft:bone", 10.0),
+                ("minecraft:potion", 10.0),
+                ("minecraft:string", 5.0),
+                ("minecraft:fishing_rod", 2.0),
+                ("minecraft:bowl", 10.0),
+                ("minecraft:stick", 5.0),
+                ("minecraft:ink_sac", 1.0),
+                ("minecraft:tripwire_hook", 10.0),
+                ("minecraft:rotten_flesh", 10.0),
+                ("minecraft:leather_boots", 10.0),
+            ];
+            if jungle {
+                table.push(("minecraft:bamboo", 10.0));
+                table.push(("minecraft:cocoa_beans", 10.0));
+            }
+            let item = fishing_pick(item_roll, &table);
+            FishingCatch {
+                item,
+                category,
+                enchant_levels: None,
+                damaged: matches!(
+                    item,
+                    "minecraft:fishing_rod"
+                        | "minecraft:leather_boots"
+                ),
+            }
+        }
+        _ => {
+            let item = if jungle {
+                fishing_pick(item_roll, &[
+                    ("minecraft:cod", 52.0),
+                    ("minecraft:salmon", 35.0),
+                    ("minecraft:pufferfish", 11.0),
+                    ("minecraft:tropical_fish", 2.0),
+                ])
+            } else {
+                fishing_pick(item_roll, &[
+                    ("minecraft:cod", 60.0),
+                    ("minecraft:salmon", 25.0),
+                    ("minecraft:pufferfish", 13.0),
+                    ("minecraft:tropical_fish", 2.0),
+                ])
+            };
+            FishingCatch {
+                item,
+                category: "fish",
+                enchant_levels: None,
+                damaged: false,
+            }
+        }
+    }
+}
+
+/// Bite delay in ticks: vanilla 5..=30 seconds, each Lure
+/// level removes 5 seconds from both ends.
+pub fn fishing_bite_delay_ticks(
+    roll_ticks: i64,
+    lure: i32,
+) -> u64 {
+    let lure = lure.clamp(0, 3) as i64;
+    let lo = (100 - 100 * lure).max(0);
+    let hi = (600 - 100 * lure).max(lo);
+    (roll_ticks - 100 * lure).clamp(lo, hi) as u64
+}
+
+#[cfg(test)]
+mod fishing_vanilla_tests {
+    use super::*;
+
+    #[test]
+    fn category_split_and_open_water_gate() {
+        assert_eq!(fishing_catch(0.50, 0.0, 0, false, true).category, "fish");
+        assert_eq!(fishing_catch(0.90, 0.0, 0, false, true).category, "junk");
+        assert_eq!(fishing_catch(0.97, 0.0, 0, false, true).category, "treasure");
+        // No open water: the same roll can never be treasure.
+        for i in 0..100 {
+            assert_ne!(
+                fishing_catch(i as f64 / 100.0, 0.0, 3, false, false).category,
+                "treasure"
+            );
+        }
+        // Luck III treasure starts below the base 95% line.
+        assert_eq!(fishing_catch(0.90, 0.0, 3, false, true).category, "treasure");
+    }
+
+    #[test]
+    fn fish_and_treasure_pools() {
+        assert_eq!(fishing_catch(0.0, 0.0, 0, false, true).item, "minecraft:cod");
+        assert_eq!(fishing_catch(0.0, 0.99, 0, false, true).item, "minecraft:tropical_fish");
+        let book = fishing_catch(0.99, 0.0, 0, false, true);
+        assert_eq!(book.item, "minecraft:enchanted_book");
+        assert_eq!(book.enchant_levels, Some((22, 30)));
+        let saddle = fishing_catch(0.99, 0.99, 0, false, true);
+        assert_eq!(saddle.item, "minecraft:saddle");
+        assert_eq!(saddle.enchant_levels, None);
+    }
+
+    #[test]
+    fn lure_shortens_both_ends() {
+        assert_eq!(fishing_bite_delay_ticks(100, 0), 100);
+        assert_eq!(fishing_bite_delay_ticks(600, 0), 600);
+        assert_eq!(fishing_bite_delay_ticks(100, 3), 0);
+        assert_eq!(fishing_bite_delay_ticks(600, 3), 300);
     }
 }

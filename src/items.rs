@@ -2113,24 +2113,41 @@ pub fn bundle_fits(current_weight: i32, item_name: &str,
         .map_or(0, |room| (room as i32).clamp(0, count))
 }
 
-/// Elytra glide step (vanilla-ish): pitch steers speed<->height,
-/// gravity 0.08/tick mostly cancelled while gliding, drag 0.99/0.98.
+/// Elytra glide step, vanilla formula: pitch-dependent
+/// gravity (-0.08 + 0.06*cos^2 pitch), falling speed
+/// converted to forward speed, looking up converts
+/// forward speed to climb, horizontal velocity turns
+/// 10% toward the look direction, drag 0.99 / 0.98.
 /// Input/output velocity blocks/tick, look = unit vector.
 pub fn elytra_glide_step(vel: (f64, f64, f64), look: (f64, f64, f64))
     -> (f64, f64, f64)
 {
-    let horiz = (look.0 * look.0 + look.2 * look.2).sqrt().max(1e-6);
+    let horiz = (look.0 * look.0 + look.2 * look.2).sqrt();
     let speed_h = (vel.0 * vel.0 + vel.2 * vel.2).sqrt();
-    let mut vx = vel.0 * 0.99;
-    let mut vz = vel.2 * 0.99;
-    // Diving converts height to velorstal speed, climbing bleeds it.
-    let lift = -look.1 * 0.04;
-    if horiz > 0.0 && speed_h > 0.0 {
-        vx += look.0 / horiz * lift * speed_h.max(0.1);
-        vz += look.2 / horiz * lift * speed_h.max(0.1);
+    let cos2 = horiz * horiz;
+    let mut vx = vel.0;
+    let mut vz = vel.2;
+    let mut vy = vel.1 + (-0.08 + 0.06 * cos2);
+    if horiz > 1e-6 {
+        let (lx, lz) = (look.0 / horiz, look.2 / horiz);
+        if vy < 0.0 {
+            let gain = -vy * 0.1 * cos2;
+            vx += lx * gain;
+            vz += lz * gain;
+        }
+        if look.1 > 0.0 && speed_h > 0.0 {
+            // Climb: forward speed bleeds into height.
+            let bleed = speed_h * look.1 * 0.04;
+            vx -= lx * bleed;
+            vz -= lz * bleed;
+            vy += bleed * 3.5;
+        }
+        if speed_h > 0.0 {
+            vx += (lx * speed_h - vx) * 0.1;
+            vz += (lz * speed_h - vz) * 0.1;
+        }
     }
-    let vy = (vel.1 * 0.98 - 0.08 + look.1.abs() * 0.04).max(-1.5);
-    (vx, vy, vz)
+    (vx * 0.99, vy * 0.98, vz * 0.99)
 }
 // The elytra firework boost is not local arithmetic: it is the
 // attached rocket in `velors_gameplay::fireworks`
@@ -5047,6 +5064,16 @@ mod tests {
         // Elytra/firework/lingering/crossbow.
         let v = elytra_glide_step((1.0, 0.0, 0.0), (1.0, 0.0, 0.0));
         assert!(v.0 > 0.9 && v.1 < 0.0 && v.1 > -0.1);
+        // Dive falls faster than level; climb converts
+        // forward speed into height (old abs() lift gave
+        // dive and climb the same +0.04).
+        let dive = elytra_glide_step(
+            (0.5, -0.5, 0.0), (0.6, -0.8, 0.0));
+        let climb = elytra_glide_step(
+            (1.5, 0.0, 0.0), (0.6, 0.8, 0.0));
+        assert!(dive.1 < -0.5, "dive vy {}", dive.1);
+        assert!(climb.1 > 0.0, "climb vy {}", climb.1);
+        assert!(climb.0 < 1.5, "climb bleeds speed");
         let mut cloud = LingeringCloud::new();
         assert!(cloud.contains(3.0));
         let mut applies = 0;

@@ -1,0 +1,30 @@
+id = "showcase-python"
+name = "Showcase (Python)"
+version = "1.0.0"
+api = "0.1"
+authors = ["EXBY"]
+description = "Plugin API showcase: forms, sidebar, bossbar, custom UI, plugin mob AI"
+
+[runtime]
+kind = "subprocess"
+entry = "main.py"
+
+[[commands]]
+name = "showcase"
+description = "Plugin API showcase"
+usage = "/showcase [ai|form|ui]"
+params = ["mode:string:optional"]
+
+[capabilities]
+chat_send = true
+player_read = true
+player_write = true
+entity_read = true
+entity_write = true
+entity_ai = true
+ui_forms = true
+ui_scoreboard = true
+ui_bossbar = true
+ui_custom = true
+scheduler = true
+kv = true

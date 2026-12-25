@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <xhtml:link rel="alternate" hreflang="en" href="https://exbypixel.github.io/VeloRS/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://exbypixel.github.io/VeloRS/fa/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://exbypixel.github.io/VeloRS/"/>
+  <changefreq>weekly</changefreq>
+  <priority>1.0</priority>
+ </url>
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/download/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <xhtml:link rel="alternate" hreflang="en" href="https://exbypixel.github.io/VeloRS/download/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://exbypixel.github.io/VeloRS/fa/download/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://exbypixel.github.io/VeloRS/download/"/>
+  <changefreq>weekly</changefreq>
+  <priority>0.9</priority>
+ </url>
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/install/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <xhtml:link rel="alternate" hreflang="en" href="https://exbypixel.github.io/VeloRS/install/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://exbypixel.github.io/VeloRS/fa/install/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://exbypixel.github.io/VeloRS/install/"/>
+  <changefreq>monthly</changefreq>
+  <priority>0.9</priority>
+ </url>
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/plugins/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/benchmark/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/compare/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/fa/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <xhtml:link rel="alternate" hreflang="en" href="https://exbypixel.github.io/VeloRS/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://exbypixel.github.io/VeloRS/fa/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://exbypixel.github.io/VeloRS/"/>
+  <changefreq>weekly</changefreq>
+  <priority>0.9</priority>
+ </url>
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/fa/download/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <xhtml:link rel="alternate" hreflang="en" href="https://exbypixel.github.io/VeloRS/download/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://exbypixel.github.io/VeloRS/fa/download/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://exbypixel.github.io/VeloRS/download/"/>
+  <changefreq>weekly</changefreq>
+  <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://exbypixel.github.io/VeloRS/fa/install/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <xhtml:link rel="alternate" hreflang="en" href="https://exbypixel.github.io/VeloRS/install/"/>
+  <xhtml:link rel="alternate" hreflang="fa" href="https://exbypixel.github.io/VeloRS/fa/install/"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://exbypixel.github.io/VeloRS/install/"/>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+ </url>
+</urlset>

@@ -5305,10 +5305,17 @@ impl BlockTickEngine {
             }
             _ if s.contains("coral") && !s.starts_with("dead_") => {
                 let wet = DIRS6.iter().any(|d| {
-                    matches!(world.block(dim, add(pos, *d)).short(),
-                             "water" | "flowing_water")
+                    let n = world.block(dim, add(pos, *d));
+                    matches!(n.short(), "water" | "flowing_water")
+                        || n.boolean("waterlogged_bit", false)
                 });
-                if !wet && self.rng.chance(0.2) {
+                // Bedrock: coral blocks surrounded by
+                // non-air blocks do not die.
+                let surrounded = s.ends_with("coral_block")
+                    && DIRS6.iter().all(|d| {
+                        !world.block(dim, add(pos, *d)).is_air()
+                    });
+                if !wet && !surrounded && self.rng.chance(0.2) {
                     world.set_block(dim, pos, &BlockView::new(
                         &format!("minecraft:dead_{}", s)));
                     self.on_block_changed(dim, pos);
@@ -5373,9 +5380,18 @@ impl BlockTickEngine {
                 }
             }
             "turtle_egg" => {
-                // Hatches at night through cracked stages.
-                let night = ctx.time_of_day % 24000 > 12000;
-                if night && self.rng.chance(0.05) {
+                // Vanilla: only on sand; random tick cracks
+                // with 1/500 chance, guaranteed in the
+                // short pre-dawn window.
+                let below = world.block(dim, add(pos, (0, -1, 0)));
+                let on_sand = matches!(
+                    below.short(),
+                    "sand" | "red_sand" | "suspicious_sand");
+                let tod = ctx.time_of_day.rem_euclid(24000);
+                let pre_dawn = (21062..=21904).contains(&tod);
+                if on_sand
+                    && (pre_dawn || self.rng.below(500) == 0)
+                {
                     let next = match view.string("cracked_state") {
                         Some("no_cracks") | None => Some("cracked"),
                         Some("cracked") => Some("max_cracked"),

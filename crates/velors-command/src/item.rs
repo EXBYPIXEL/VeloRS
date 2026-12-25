@@ -2034,7 +2034,7 @@ fn blocks_attacks_component(t: &Tag, reg: &Registries) -> Result<(), String> {
             let Tag::Compound(rc) = reduction else {
                 return Err(not_map(reduction));
             };
-            for key in ["velorstal_blocking_angle", "base", "factor"] {
+            for key in ["horizontal_blocking_angle", "base", "factor"] {
                 if let Some(value) = rc.get_str(key)
                     && as_number(value).is_none()
                 {
@@ -5720,7 +5720,7 @@ mod decoded_value_tests {
                         "damage_reductions",
                         Tag::List(vec![Tag::compound([
                             (
-                                "velorstal_blocking_angle",
+                                "horizontal_blocking_angle",
                                 Tag::Float(90.0f32.to_bits()),
                             ),
                             ("base", Tag::Float(0.0f32.to_bits())),

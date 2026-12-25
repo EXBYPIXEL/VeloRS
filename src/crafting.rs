@@ -2251,9 +2251,9 @@ fn build() -> Vec<Recipe> {
                 Some(slot) => *slot = recipe,
                 None => b.recipes.push(recipe),
             },
-            None => eprintln!(
+            None => crate::console::log(crate::console::Level::Warn, format!(
                 "Velors: datapack recipe {id} not loaded: \
-                 not representable as a Bedrock recipe row"),
+                 not representable as a Bedrock recipe row")),
         }
     }
 

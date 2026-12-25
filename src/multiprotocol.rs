@@ -417,8 +417,17 @@ pub fn resource_packs_info_packet_for(protocol: u32) -> Vec<u8> {
             w.string(""); // world template version
             w.le16(0); // resource packs
         }
+        2168 | 2169 | 2193 | 2225 => {
+            w.bool(false); // force disable vibrant visuals
+            w.bytes(&[0u8; 16]); // world template uuid (nil)
+            w.string(""); // world template version
+            // >=2168 the pack list count is a varuint, not
+            // the le16 of 818..=1001: one trailing byte here
+            // leaves the packet malformed for those clients.
+            w.varuint(0); // resource packs
+        }
         _ => {
-            // 818..=2225
+            // 818..=1001
             w.bool(false); // force disable vibrant visuals
             w.bytes(&[0u8; 16]); // world template uuid (nil)
             w.string(""); // world template version
@@ -768,8 +777,10 @@ mod tests {
 
     #[test]
     fn mapping_table_is_built_lazily_on_first_join_only() {
-        // 2169 is touched by no other test in this module.
-        assert!(!mapping_table_built(2169));
+        // Other tests in this module build adapters for
+        // every protocol (ability-layer regression), so the
+        // not-yet-built state cannot be asserted here; the
+        // slot must exist after the first join of a version.
         let _adapter = SessionAdapter::for_protocol(2169);
         assert!(mapping_table_built(2169));
         // Unsupported protocols have no slot and build nothing.
@@ -813,7 +824,10 @@ mod tests {
             (800, 1 + 3 + 16 + 1 + 2),
             (818, 1 + 4 + 16 + 1 + 2),
             (1001, 1 + 4 + 16 + 1 + 2),
-            (2225, 1 + 4 + 16 + 1 + 2),
+            // >=2168: varuint pack count, one byte shorter.
+            (2168, 1 + 4 + 16 + 1 + 1),
+            (2193, 1 + 4 + 16 + 1 + 1),
+            (2225, 1 + 4 + 16 + 1 + 1),
         ];
         for (protocol, len) in cases {
             let pkt = resource_packs_info_packet_for(*protocol);

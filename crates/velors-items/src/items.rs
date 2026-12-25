@@ -1196,7 +1196,7 @@ impl BlocksAttacks {
             Some(list) => list
                 .iter()
                 .map(|r| BlockReduction {
-                    velorstal_angle: f(&r["velorstal_blocking_angle"], 90.0),
+                    velorstal_angle: f(&r["horizontal_blocking_angle"], 90.0),
                     types: holder_set(&r["type"]),
                     base: f(&r["base"], 0.0),
                     factor: f(&r["factor"], 0.0),

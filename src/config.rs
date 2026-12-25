@@ -4613,6 +4613,13 @@ fn canonical_key(key: &str) -> String {
         // this file names differently; a pasted BDS
         // server.properties must not error on its own keys.
         "allow-list" => "white-list".to_string(),
+        // PocketMine/Nukkit downstream spelling: behind
+        // WaterdogPE the proxy authenticates and the
+        // downstream runs xbox-auth=false, which is
+        // exactly online-mode=false here. true maps to
+        // online-mode=true and is refused fail-closed
+        // like any other online-mode=true.
+        "xbox-auth" => "online-mode".to_string(),
         "tick-distance" => "simulation-distance".to_string(),
         "compression-threshold" =>
             "network-compression-threshold".to_string(),

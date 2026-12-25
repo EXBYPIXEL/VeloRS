@@ -439,7 +439,7 @@ impl Live {
                     );
                 }
             };
-        let data = match GeneratorData::load(bundle_dir, registry)
+        let data = match GeneratorData::load_with_resources(bundle_dir, resources_dir, registry)
         {
             Ok(data) => data,
             Err(e) => {

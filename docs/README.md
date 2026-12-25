@@ -1,14 +1,9 @@
-# velors / velors documentation
+# velors documentation — Minecraft Bedrock server in Rust
 
 🌐 Website: [velors.ir](https://velors.ir) — future home of docs and
 downloads; not live yet (the site goes live when velors is complete).
 
-This tree is velors 0.0.0-beta (experimental, not a
-release), built on the velors Bedrock core. Start with the honest
-status in [../README.md](../README.md); provenance and wiring are
-audited in [../PROVENANCE.md](../PROVENANCE.md) and attributed in
-[../NOTICE.md](../NOTICE.md). Compile success is not vanilla
-behaviour and not phone verification.
+Documentation for velors, the multithreaded Minecraft Bedrock Edition server software written in Rust (Android, Windows, Linux). Start with the [README](../README.md) and the [latest release](https://github.com/EXBYPIXEL/VeloRS/releases/latest).
 
 - [../PROVENANCE.md](../PROVENANCE.md) — per-file provenance audit:
   vendored crates vs adaptation shims vs adapted/rewritten vs velors

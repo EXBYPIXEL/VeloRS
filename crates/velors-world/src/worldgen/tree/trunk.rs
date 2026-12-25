@@ -154,7 +154,7 @@ impl TrunkPlacer {
                 Kind::Cherry {
                     branch_count: decoder.int_provider(required(&object, "branch_count")?, 1, 3)?,
                     branch_velorstal_length: decoder.int_provider(
-                        required(&object, "branch_velorstal_length")?,
+                        required(&object, "branch_horizontal_length")?,
                         2,
                         16,
                     )?,

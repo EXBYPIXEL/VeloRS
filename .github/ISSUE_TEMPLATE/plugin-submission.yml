@@ -1,0 +1,31 @@
+name: Plugin submission
+description: Submit a plugin to the velors plugin hub for review
+title: "[Plugin] "
+labels: ["plugin-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fill this in, or use the form on the plugin hub page. Automated checks run first,
+        then maintainers/review agents check safety, license and that it runs on velors.
+        Approved plugins are listed on the hub.
+  - type: textarea
+    id: manifest
+    attributes:
+      label: Plugin manifest (JSON)
+      description: Paste a JSON object with name, author, repository, version, language, category, license, description.
+      placeholder: |
+        {"name":"MyPlugin","author":"you","repository":"https://github.com/you/my-plugin","version":"1.0.0","language":"Python","category":"Gameplay","license":"MIT","description":"What it does"}
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: Tested on velors
+          required: true
+        - label: Source is public
+          required: true
+        - label: License allows redistribution
+          required: true
