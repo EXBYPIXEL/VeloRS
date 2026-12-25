@@ -180,7 +180,7 @@ def main():
 <link rel="icon" type="image/png" href="../../assets/favicon.png">
 <link rel="manifest" href="../../site.webmanifest">
 <link rel="preload" href="../../assets/fonts/minecraft-five-bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../../assets/style.css?v=store19-20251225">
+<link rel="stylesheet" href="../../assets/style.css?v=store20-20251225">
 <script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>
 </head>
 <body>{header}<main class="page"><div class="wrap">
@@ -221,18 +221,18 @@ def main():
 <p class="mut small">Description loads live from the plugin owner's README; the text above is also indexed for search.</p>
 </aside>
 </div>
-</div>{footer}<script src="../../assets/header.js?v=store19-20251225" defer></script>
-<script src="../../assets/plugin-page.js?v=store19-20251225" defer></script></body>
+</div>{footer}<script src="../../assets/header.js?v=store20-20251225" defer></script>
+<script src="../../assets/plugin-page.js?v=store20-20251225" defer></script></body>
 </html>
 """
         out = SITE / "plugins" / slug / "index.html"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(page)
         cards.append(f'''<article class="card plugin-card" data-name="{esc(p['name'].lower())}" data-category="{esc(p['category'])}">
-<a class="plugin-card-img" href="{slug}/"><img src="{esc(cover)}" alt="{esc(p['name'])} cover image" loading="lazy" width="1200" height="630"></a>
+<a class="plugin-card-img" href="{slug}/"><img src="{esc(cover)}" alt="{esc(p['name'])} cover image" loading="lazy" width="1200" height="630"></a><div class="plugin-card-body">
 <h3><a href="{slug}/">{esc(p['name'])}</a></h3><p>{esc(p['description'])}</p>
 <div class="tags"><span class="tag">{esc(p['category'])}</span><span class="tag purple">{esc(p['language'])}</span><span class="tag">v{esc(p['version'])}</span><span class="tag">{esc(p['status'].title())}</span></div>
-<p class="plugin-meta">by {esc(p['author'])} · <a href="{slug}/">Plugin page</a> · <a href="{esc(p['repository'])}" rel="noopener">Source</a></p></article>''')
+<p class="plugin-meta">by {esc(p['author'])} · <a href="{slug}/">Plugin page</a> · <a href="{esc(p['repository'])}" rel="noopener">Source</a></p><a class="btn store" href="{slug}/">View plugin</a></div></article>''')
         items.append({"@type": "ListItem", "position": len(items) + 1, "url": url,
                       "item": {"@type": "SoftwareApplication", "name": p["name"],
                                "description": p["description"], "url": url, "image": cover,

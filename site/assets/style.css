@@ -832,3 +832,28 @@ header.site.is-open.is-scrolled .hdr-shell{border-bottom:none}
 .plugin-side dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .plugin-shots img{width:100%;border-radius:10px;border:1px solid var(--line);display:block;margin:8px 0}
 @media(max-width:860px){.plugin-hero,.plugin-layout{grid-template-columns:1fr}.plugin-side{position:static}.readme{padding:4px 17px 18px}}
+
+/* ===== velors-store20: clean market store + home store button ===== */
+.btn.store{background:linear-gradient(180deg,#bdf02e,var(--acc));color:var(--accd);border-color:#6aa300;font-weight:800}
+.store-hero{border:1px solid rgba(168,225,12,.45);border-radius:18px;padding:26px;background:linear-gradient(150deg,rgba(168,225,12,.14),var(--card) 55%);margin:8px 0 22px}
+.store-hero h1{margin:0 0 8px}
+.store-hero .lead{margin:0 0 16px}
+.store-stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.store-stats span{border:1px solid var(--line);background:rgba(10,13,18,.55);border-radius:999px;padding:4px 12px;color:var(--mut);font-size:13.5px}
+.store-stats b{color:var(--acc)}
+.hub-tools{position:sticky;top:84px;z-index:5;background:rgba(10,13,18,.92);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px;padding:12px;margin:18px 0}
+.hub-tools input,.hub-tools select{min-height:44px}
+#plugin-grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px}
+.plugin-card{padding:0!important;overflow:hidden;gap:0}
+.plugin-card-img{margin:0;border-radius:0}
+.plugin-card-body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:9px;flex:1}
+.plugin-card-body p{margin:0}
+.plugin-card .plugin-meta{margin-top:auto;padding-top:6px}
+.plugin-card .btn{align-self:flex-start;padding:9px 16px}
+.submit-box{border:1px solid var(--line);border-radius:18px;background:var(--card);padding:6px 22px 18px;margin:26px 0}
+.submit-box summary{font-size:19px;padding:14px 0;color:var(--txt)}
+.submit-form input,.submit-form select,.submit-form textarea{width:100%;min-height:44px}
+.home-store{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid rgba(168,225,12,.5);border-radius:18px;padding:24px;margin:28px 0;background:linear-gradient(140deg,rgba(168,225,12,.16),var(--card) 60%)}
+.home-store h2{margin:0 0 6px}
+.home-store p{color:var(--mut);margin:0;max-width:640px}
+@media(max-width:640px){.store-hero{padding:20px 16px}.hub-tools{top:76px}.hub-tools select{flex:1}.home-store{padding:20px 16px}.home-store .btn{width:100%;text-align:center}}
