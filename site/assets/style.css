@@ -539,3 +539,74 @@ table{font-size:14px}
  .hdr-download{font-size:11px;padding:6px 10px}
  .hero h1{font-size:18.5px}
 }
+
+/* ===== velors-type-v9 + header-snap: smaller type, threshold detach =====
+   Header stays flush/full-width at top; after ~72px scroll it detaches
+   ONCE with a stretch-peel animation into a floating pill (no
+   scroll-linked gradual morph, no per-scroll style writes = no lag). */
+body{font-size:15px}
+.hero{padding:36px 0 26px}
+.hero img.logo{width:min(340px,72vw)}
+.hero h1{font-size:clamp(16.5px,3.4vw,24px);line-height:1.45;max-width:620px;margin:14px auto 8px}
+.hero p.lead{font-size:clamp(14px,1.8vw,15.5px);max-width:620px}
+main.page h1{font-size:clamp(17px,3vw,23px)}
+main.page .lead{font-size:15px}
+h2{font-size:clamp(15px,2.4vw,18.5px);margin:26px 0 8px}
+h3{font-size:14px}
+summary{font-size:13.5px}
+.hdr-bar{min-height:52px;padding-inline:16px}
+.hdr-bar .brand,.brand{font-size:13.5px;gap:7px}
+.hdr-bar .brand img,.brand img{height:25px}
+.hdr-download{font-size:11px;padding:6px 12px}
+.hdr-download .ver{font-size:9.5px}
+.hdr-menu-btn{width:34px;height:34px}
+.hdr-cycle,.hdr-cycle .ic{width:15px;height:15px}
+.hdr-tile-txt b{font-size:12.5px}
+.hdr-tile-txt span{font-size:10.5px}
+.btn{font-size:11.5px;padding:9px 16px}
+.badge{font-size:11px}
+.gh-title{font-size:13.5px}
+.gh-star-btn{font-size:11.5px;padding:6px 13px}
+.gh-num{font-size:15px}
+.gh-label{font-size:10.5px}
+.card{padding:16px}
+table{font-size:13.5px}
+/* header snap states (override --p morph) */
+.hdr-shell,header.site.is-open .hdr-shell{
+ width:100%;max-width:none;margin:0;border:none;border-bottom:1px solid rgba(255,255,255,.08);
+ border-radius:0;transform:none;transform-origin:50% 0;
+ transition:width .62s cubic-bezier(.22,1.2,.36,1),margin .62s cubic-bezier(.22,1.2,.36,1),
+  border-radius .62s cubic-bezier(.22,1.2,.36,1),box-shadow .5s ease,background-color .4s ease}
+header.site.is-scrolled .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{
+ width:min(1040px,calc(100% - 28px));margin:12px auto 0;
+ border:1px solid rgba(255,255,255,.16);border-radius:999px;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 16px 38px rgba(0,0,0,.42)}
+@keyframes hdr-peel-snap{
+ 0%{transform:translateY(0) scaleY(1) scaleX(1)}
+ 32%{transform:translateY(7px) scaleY(1.07) scaleX(.994)}
+ 58%{transform:translateY(-3px) scaleY(.985) scaleX(1.003)}
+ 80%{transform:translateY(1.5px) scaleY(1.01)}
+ 100%{transform:none}}
+@keyframes hdr-attach-snap{
+ 0%{transform:translateY(5px) scaleY(1.03)}
+ 55%{transform:translateY(-2px) scaleY(.99)}
+ 100%{transform:none}}
+header.site.is-detaching .hdr-shell{animation:hdr-peel-snap .68s cubic-bezier(.22,1.15,.36,1)}
+header.site.is-attaching .hdr-shell{animation:hdr-attach-snap .5s cubic-bezier(.22,1.15,.36,1)}
+.hdr-panel{inset-inline-end:14px}
+.hdr-shell::after{opacity:.28}
+@media(max-width:560px){
+ body{padding-top:52px}
+ .hdr-bar{min-height:50px;padding-inline:11px}
+ .hdr-bar .brand{font-size:12.5px}
+ .hdr-bar .brand img{height:21px}
+ .hdr-download{font-size:10.5px;padding:6px 10px}
+ .hdr-menu-btn{width:32px;height:32px}
+ .hero h1{font-size:16.5px}
+ .hero img.logo{width:min(280px,74vw)}
+ header.site.is-scrolled .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{width:calc(100% - 18px);margin-top:9px}
+}
+@media(max-width:380px){.hero h1{font-size:15.5px}.hdr-bar .brand{font-size:12px}}
+@media(prefers-reduced-motion:reduce){
+ header.site.is-detaching .hdr-shell,header.site.is-attaching .hdr-shell{animation:none}
+ .hdr-shell{transition:none}}

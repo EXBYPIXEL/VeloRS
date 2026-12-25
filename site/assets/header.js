@@ -79,35 +79,41 @@
   }, { passive: true });
 
 
-  /* Scroll-linked peel: flush full-width bar stretches like it is being
-     pulled off the top, then settles as a floating pill. Only CSS vars
-     change, inside one rAF, and only while scrollY is in the peel zone. */
-  var ticking = false, lastP = -1, lensTimer = null, idleTimer = null;
+  /* Threshold detach: header stays flush at top; once the user has
+     scrolled a little (>72px) it peels off ONCE with a stretch
+     animation into a floating pill, and reattaches near the top
+     (<24px, hysteresis). No per-scroll style writes, so no lag. */
+  var detached = false, animTimer = null, lensIdle = null;
+  function setDetached(next) {
+    if (next === detached) return;
+    detached = next;
+    header.classList.toggle("is-scrolled", detached);
+    if (!reduced.matches) {
+      var cls = detached ? "is-detaching" : "is-attaching";
+      header.classList.remove("is-detaching", "is-attaching");
+      void header.offsetWidth; /* restart animation */
+      header.classList.add(cls);
+      clearTimeout(animTimer);
+      animTimer = setTimeout(function () {
+        header.classList.remove(cls);
+      }, detached ? 700 : 520);
+    }
+    clearTimeout(lensIdle);
+    if (detached && !header.classList.contains("is-open")) {
+      lensIdle = setTimeout(applyLens, 750); /* after peel settles */
+    } else {
+      clearLens();
+    }
+  }
+  var ticking = false;
   function onScroll() {
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(function () {
       ticking = false;
-      var raw = Math.max(0, Math.min(1, window.scrollY / 120));
-      var p = reduced.matches ? (raw > 0 ? 1 : 0)
-        : raw * raw * (3 - 2 * raw); /* smoothstep */
-      if (Math.abs(p - lastP) > 0.001) {
-        lastP = p;
-        var stretch = Math.sin(p * Math.PI); /* peak mid-peel */
-        header.style.setProperty("--p", p.toFixed(4));
-        header.style.setProperty("--sy", (1 + stretch * 0.055).toFixed(4));
-        header.style.setProperty("--sx", (1 - stretch * 0.012).toFixed(4));
-        header.classList.toggle("is-peeling", p > 0 && p < 1);
-        header.classList.toggle("is-scrolled", p >= 1);
-      }
-      /* lens refraction only once detached AND scrolling has stopped:
-         never repaint the displacement filter mid-scroll */
-      clearTimeout(idleTimer);
-      if (p >= 1 && !header.classList.contains("is-open")) {
-        idleTimer = setTimeout(applyLens, 280);
-      } else {
-        clearLens();
-      }
+      var y = window.scrollY;
+      if (!detached && y > 72) setDetached(true);
+      else if (detached && y < 24) setDetached(false);
     });
   }
   window.addEventListener("scroll", onScroll, { passive: true });
