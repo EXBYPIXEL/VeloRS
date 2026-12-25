@@ -48060,9 +48060,14 @@ impl Game {
         };
         {
             let trimmed = command_line.trim().trim_start_matches('/');
-            let mut parts = trimmed.split_whitespace();
-            let head = parts.next().unwrap_or("").to_lowercase();
-            let rest: Vec<&str> = parts.collect();
+            let mut parts =
+                crate::plugins::split_command_args(trimmed)
+                    .into_iter();
+            let head = parts.next().unwrap_or_default()
+                .to_lowercase();
+            let rest_owned: Vec<String> = parts.collect();
+            let rest: Vec<&str> =
+                rest_owned.iter().map(String::as_str).collect();
             let is_op = self.players.get(&addr)
                 .map(|p| p.state.op).unwrap_or(false);
             let player_name = self.players.get(&addr)

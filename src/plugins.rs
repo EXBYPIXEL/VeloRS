@@ -7976,18 +7976,20 @@ impl PluginManager {
         -> Result<String, String>
     {
         let trimmed = line.trim().trim_start_matches('/');
-        let mut parts = trimmed.split_whitespace();
-        let head = parts.next().unwrap_or("").to_lowercase();
+        let mut parts = split_command_args(trimmed).into_iter();
+        let head = parts.next().unwrap_or_default().to_lowercase();
         if head.is_empty() {
             return Err("empty command".into());
         }
         if head == "plugins" || head == "pl" {
-            let rest: Vec<&str> = parts.collect();
+            let rest: Vec<String> = parts.collect();
+            let rest: Vec<&str> =
+                rest.iter().map(String::as_str).collect();
             return Ok(self.plugins_command(&rest));
         }
         let (plugin_id, cmd) = self.find_command(&head)
             .ok_or_else(|| format!("unknown plugin command /{}", head))?;
-        let args: Vec<String> = parts.map(str::to_string).collect();
+        let args: Vec<String> = parts.collect();
         self.execute_plugin_command(
             &plugin_id, &cmd.name, console_sender(), args)
     }
@@ -13425,6 +13427,38 @@ fn command_usage(cmd: &PluginCommand) -> String {
     out
 }
 
+/// Split a command line into tokens, honouring double quotes so
+/// a player name with a space stays one argument:
+/// `givemoney "Zahra 00" 10000` -> [givemoney, Zahra 00, 10000].
+/// Inside quotes `\"` and `\\` are escapes; an unterminated
+/// quote takes the rest of the line as one token.
+pub fn split_command_args(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut has_token = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => { in_quotes = !in_quotes; has_token = true; }
+            '\\' if in_quotes
+                && matches!(chars.peek(), Some('"' | '\\')) => {
+                cur.push(chars.next().unwrap());
+                has_token = true;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if has_token {
+                    out.push(std::mem::take(&mut cur));
+                    has_token = false;
+                }
+            }
+            c => { cur.push(c); has_token = true; }
+        }
+    }
+    if has_token { out.push(cur); }
+    out
+}
+
 /// Parse raw command tokens against a command's declared typed
 /// params. Returns `{param_name: typed_value}` (missing optional
 /// = null). Types: string, int, float, bool, player/entity/
@@ -15096,6 +15130,14 @@ entry = "demo.wasm"
             .unwrap_err().contains("out of range"));
         assert!(parse_typed_args(&cmd, &[], &sender).is_err());
         assert!(is_console_sender(&console_sender()));
+        // Quoted player name with a space stays one argument.
+        assert_eq!(
+            split_command_args(
+                "givemoney \"Zahra 00\" 10000"),
+            vec!["givemoney", "Zahra 00", "10000"]);
+        assert_eq!(
+            split_command_args("say \"a \\\"b\\\" c\""),
+            vec!["say", "a \"b\" c"]);
     }
 
     #[test]

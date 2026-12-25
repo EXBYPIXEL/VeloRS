@@ -1152,7 +1152,9 @@ pub fn creative_content_packet_for(protocol: u32) -> Vec<u8> {
         w.varuint(items.len() as u64);
         for (i, stack) in items.iter().enumerate() {
             w.varuint(i as u64 + 1);
-            write_wire_stack(&mut w, protocol, Some(stack), form);
+            let mut one = stack.clone();
+            one.count = 1;
+            write_wire_stack(&mut w, protocol, Some(&one), form);
         }
         return w.finish();
     }
@@ -1185,7 +1187,9 @@ pub fn creative_content_packet_for(protocol: u32) -> Vec<u8> {
     for (i, stack) in items.iter().enumerate() {
         let entry_id = i as u64 + 1;
         w.varuint(entry_id);
-        write_wire_stack(&mut w, protocol, Some(stack), form);
+        let mut one = stack.clone();
+        one.count = 1;
+        write_wire_stack(&mut w, protocol, Some(&one), form);
         w.varuint(creative_group_index(entry_id, stack) as u64);
     }
     w.finish()
@@ -2478,8 +2482,22 @@ pub fn translate_outbound<'a>(
             }
         }
         PK_LEVEL_SOUND_EVENT => {
-            if protocol >= 786 {
+            if protocol >= 2168 {
+                // Sound id becomes a tagged variant there;
+                // not translated yet.
                 None
+            } else if protocol >= 786 {
+                // 1.21.70+ appends actor unique id (i64 LE,
+                // -1 = world) and an optional fire-at-position
+                // presence byte. Dropping the packet killed
+                // every LevelSoundEvent (eating, bow, block
+                // hit/place) on newer clients.
+                let mut out =
+                    Vec::with_capacity(packet.len() + 9);
+                out.extend_from_slice(packet);
+                out.extend_from_slice(&(-1i64).to_le_bytes());
+                out.push(0);
+                Some(std::borrow::Cow::Owned(out))
             } else {
                 Some(std::borrow::Cow::Borrowed(packet))
             }
