@@ -1,6 +1,6 @@
 id = "xform"
 name = "XFormAPI"
-version = "0.1.0"
+version = "1.0.0"
 api = "0.1"
 authors = ["haedarXD"]
 description = "Form & UI service for VeloRS"

@@ -1,6 +1,6 @@
 id = "xeconomy"
 name = "XEconomyAPI"
-version = "0.1.0"
+version = "1.0.0"
 api = "0.1"
 authors = ["haedarXD"]
 description = "Persistent economy API for VeloRS"

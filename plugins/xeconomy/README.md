@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/EXBYPIXEL/VeloRS/main/assets/logo.png" alt="VeloRS" width="640"/>
+  <img src="https://raw.githubusercontent.com/velors-mc/VeloRS/main/assets/logo.png" alt="VeloRS" width="640"/>
 </p>
 
 <h1 align="center">XEconomyAPI</h1>
 
 <p align="center">
-  <b>Economy system plugin for <a href="https://github.com/EXBYPIXEL/VeloRS">VeloRS</a> — part of the haedarXD plugin suite.</b><br/>
+  <b>Economy system plugin for <a href="https://github.com/velors-mc/VeloRS">VeloRS</a> — part of the haedarXD plugin suite.</b><br/>
   Per-player balances, transaction history, top leaderboard, secure transfers and a service API for other plugins.
 </p>
 
 <p align="center">
-  ⬇️ <a href="https://github.com/ThehaedarXD/XEconomyAPI/releases/latest">Download latest release</a> · 🧩 <a href="https://github.com/EXBYPIXEL/VeloRS">VeloRS core</a> · 💬 <a href="https://github.com/ThehaedarXD/XEconomyAPI/issues">Issues</a>
+  ⬇️ <a href="https://github.com/ThehaedarXD/XEconomyAPI/releases/latest">Download latest release</a> · 🧩 <a href="https://github.com/velors-mc/VeloRS">VeloRS core</a> · 💬 <a href="https://github.com/ThehaedarXD/XEconomyAPI/issues">Issues</a>
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@
 <br/>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/EXBYPIXEL/VeloRS/main/assets/3.png" width="720" alt="VeloRS Minecraft Bedrock server"/>
+  <img src="https://raw.githubusercontent.com/velors-mc/VeloRS/main/assets/3.png" width="720" alt="VeloRS Minecraft Bedrock server"/>
 </p>
 
 <br/>
@@ -53,7 +53,7 @@
 
 ## Overview
 
-**XEconomyAPI** is the economy plugin of the haedarXD plugin suite for [VeloRS](https://github.com/EXBYPIXEL/VeloRS) — fast, multithreaded Minecraft Bedrock server software written in Rust.
+**XEconomyAPI** is the economy plugin of the haedarXD plugin suite for [VeloRS](https://github.com/velors-mc/VeloRS) — fast, multithreaded Minecraft Bedrock server software written in Rust.
 
 It stores per-player balances, keeps a rolling transaction history, exposes admin commands for granting / taking / setting money, and provides a **service API** so other plugins (shop, bank, sell, rank, forms…) can query and modify balances without touching economy data directly.
 
@@ -179,4 +179,4 @@ Support
 
 · 🐛 Issues: https://github.com/ThehaedarXD/XEconomyAPI/issues
 · 💬 Discussions: https://github.com/ThehaedarXD/XEconomyAPI/discussions
-· 🧩 VeloRS core: https://github.com/EXBYPIXEL/VeloRS
+· 🧩 VeloRS core: https://github.com/velors-mc/VeloRS
