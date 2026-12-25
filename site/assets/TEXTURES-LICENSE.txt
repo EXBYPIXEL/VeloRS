@@ -1,0 +1,12 @@
+Grass block textures (grass-side.png, grass-top.png, dirt.png and the
+copies embedded in style.css) are derived from the Luanti / Minetest Game
+"default" mod textures default_grass.png, default_grass_side.png and
+default_dirt.png, recolored and recomposed for velors.
+
+Original textures: Luanti / Minetest Game contributors
+(https://github.com/luanti-org/minetest_game), licensed under
+Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0):
+https://creativecommons.org/licenses/by-sa/3.0/
+
+These derived textures are shared under the same CC BY-SA 3.0 license.
+They are not Mojang assets.

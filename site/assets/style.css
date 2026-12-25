@@ -712,3 +712,26 @@ a.gh-stat:hover{border-color:#a8e10c;background:rgba(24,14,7,.78)}
 @media(max-width:560px){
  .gh-live{padding:66px 13px 13px;background-size:auto,52px 52px}
  .gh-live::before{height:50px;background-size:50px 50px}}
+
+/* ===== velors-grassblock-v12: real 16x16 voxel grass-block texture.
+   Derived from Luanti/Minetest Game default_grass/default_dirt textures
+   (CC BY-SA 3.0, see assets/TEXTURES-LICENSE.txt), recolored and
+   recomposed into a Minecraft-style grass side. Not a Mojang asset. ===== */
+.gh-live{
+ border-radius:4px;border:3px solid #241407;
+ padding:112px 20px 18px;
+ background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQBAMAAADt3eJSAAAAMFBMVEVGKApUNBZWNxtYNxpZOiBaPiZdPyZfQipkRSpmSTBqSzFsTjVwUjhoVEZ8XEGDalgE/1C/AAAAm0lEQVQI1wGQAG//AMpWvFyBa9arAFOItVV7w3dsAE6XO3O+Y3AnAEQVRnZ6p5xiAGFpB7l2w5t3AIX3jKk3V2cMAH2YN3bHOxVqAFEmNwJ1lDx3AJUyecb1Io63AGoeObd9JZJnAIVXeHV3e0UXAGUi+oZ3V4Z+AGB112cwZntrAHd2N8kxl8ehAJGTjsHJR7uRAOi4M3i1GP1medU7vGNW+SwAAAAASUVORK5CYII=") repeat;
+ background-size:96px 96px;
+ image-rendering:pixelated;
+ box-shadow:inset 0 0 0 2px rgba(255,255,255,.14),inset 0 -18px 0 rgba(0,0,0,.28),0 22px 40px rgba(0,0,0,.45)}
+.gh-live::before{content:"";position:absolute;inset:0 0 auto 0;height:96px;z-index:0;
+ background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACsUlEQVR4nEWRTW7bVgCEv/dDMuKjKFpyLUdOAgNNg8QIvOgdeopuCxRd9i69RYHueo8i6MJIDdita9m1HJmSRVIk308XgpPZDDDALOYb8f3vhyFSksVFiwLSmaZ/8PQ20DUeqWAwUUggxAJX7rK2AalA2zagMkF+FBE9U0gf2OIRQpBNFMJIpA/4LiC6gEoEdenwDuKBRLrKs7rqCCEQ8Gw7i44hziAdRUgfaG4dwQGANpL0uUZpQZwKtM4log80S0e9tcQjiZCC4ALLixYbAmas0QOJbRwOUJEgnWnYevT2waN/EeRmzCBN6X7+D4+kayxh5Zn+eoh3lslkzO31P/Q/9Ux/O+ZxU1H/uED88N1JqFvLu/ffcn72gUhBNszp2hbrA+vlHYkp6K0l0hrvLFJpbuaXnJycInsH+cExVxdnRAo265KHck3VtDR1zeHRKwB8u2GYGZqqpLeW6fQFXdsie2u5v/yDcrmg7SxPuplf0m4rHso1vbXk4wM+3S/QSnOwP0YqTdW0yMykxGmBJNBuKxJTkCQxJyenJM8Mr9+eAlAuFzjXk+UFWTpgmBkAZFPXFEODdZY337yhrUoArHVIpTk/+0B+cLy7MDFIHfPxr4+sViuALxABIq13rqB3fAb3pGFm+HS/QOiYri4x+T7yabdtK5pqxeu3p8RxQqRAic9demt53FQYk6IEmHyfl7MpEuD+7l8GZoRODNd3S6qmpe12d7VVyc38EiXAO0vvYDQa4Z2lXG+QUmmez3YblYDy6k8AJpMxSRIDkGcZgzRFKs1ekfO4qRhmhtv538gkianW9yRJTL/dkOUFL2dTAJaLOYdHrxh/NeNx9QXuMDNYH3ZgDyZ7eNsRRxFZXrBZl5yvSxJTUOztY61jU9X0XY0xKdMXX3N9t6RZXTIwBf8DJexTFS7mqoQAAAAASUVORK5CYII=") repeat-x;
+ background-size:96px 96px;image-rendering:pixelated;
+ box-shadow:inset 0 4px 0 rgba(255,255,255,.35),0 4px 0 rgba(0,0,0,.35)}
+.gh-live::after{background:none}
+.gh-stat{background:rgba(18,26,10,.78);border:2px solid rgba(0,0,0,.65);border-radius:3px;
+ box-shadow:inset 0 2px 0 rgba(255,255,255,.18),inset 0 -3px 0 rgba(0,0,0,.45)}
+a.gh-stat:hover{border-color:#b6f34a;background:rgba(24,38,12,.88)}
+@media(max-width:560px){
+ .gh-live{padding:92px 13px 14px;background-size:76px 76px}
+ .gh-live::before{height:76px;background-size:76px 76px}}
