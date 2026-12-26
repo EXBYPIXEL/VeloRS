@@ -74,7 +74,7 @@
 //! Event-catalog honesty (re-audited 2026-12-16 against every
 //! `fire_plugin_before/after` + `fire_next_wave_before/after`
 //! call site in `server.rs` plus the internal fires in this
-//! file): 223 catalog events, 102 wired (56 before|after,
+//! file): 223 catalog events, 103 wired (57 before|after,
 //! 9 before-only, 37 after-only — see [`WIRED_PHASES`]).
 //! The 25 promotions are the server.rs wave-2 hooks verified
 //! at their trigger sites (18 before|after, 7 after-only);
@@ -87,11 +87,11 @@
 //! before phase is wired, which `events.info`/`events.list`
 //! expose as `cancellable_today` alongside `wired_phases`
 //! (`events.counts` exposes the derived totals + phase
-//! split + queued X names, plus unwired 122,
-//! before/after-wired 64/92, cancellable 189 catalog /
-//! 63 today / 126 not honoured, mutable 144 catalog
-//! events (194 fields) / 58 before-wired (87 fields) /
-//! 52 today (71 fields), with the 14 events / 16 fields
+//! split + queued X names, plus unwired 120,
+//! before/after-wired 66/94, cancellable 189 catalog /
+//! 65 today / 124 not honoured, mutable 144 catalog
+//! events (194 fields) / 59 before-wired (88 fields) /
+//! 53 today (72 fields), with the 14 events / 16 fields
 //! whose rewrite is named not-honoured despite a wired
 //! before phase in [`MUTABLE_REWRITE_NOT_HONOURED`]
 //! (per-event `mutable_today` /
@@ -2168,10 +2168,10 @@ pub const EVENT_CATALOG: &[EventDef] = &[
     // -- world --------------------------------------------------
     ev("world.load","world","after",false,&[],
        "world, dimension, seed","WorldLoadEvent / WorldLoadEvent",true,
-       "WIRED(after only) plugins.rs load_all completion, once per preallocated dimension 0/1/2 (seed/world from snapshot when fed, else null/default); server.rs run() world-ready/restore point NOT fired yet, so this is plugin-load-time, not first-chunk load"),
+       "WIRED(after only) plugins.rs load_all completion, once per preallocated dimension 0/1/2 (seed/world from snapshot when fed, else null/default) + multiworld: worlds.load host call and server.rs autoload/teleport auto-load of an extra world (world=name, generator, players, main=false); main-world first-chunk load NOT fired"),
     ev("world.unload","world","before|after",true,&[],
-       "world, dimension","WorldUnloadEvent / WorldUnloadEvent",false,
-       "server.rs shutdown/dimension unload; cancelled=keep loaded (not on shutdown)"),
+       "world, dimension","WorldUnloadEvent / WorldUnloadEvent",true,
+       "WIRED multiworld worlds.unload host call (before cancellable=keep loaded; force unload with players queues to server.rs which moves them to the main world, unloads, then fires after) + server.rs force-unload apply; shutdown unload NOT fired"),
     ev("world.save","world","before|after",true,&[],
        "world, dimension, cause","WorldSaveEvent / WorldSaveEvent",true,
        "WIRED plugins.rs server.save host call; cancelled=do not queue the save, after=queued; autosave/save_all_players/shutdown saves NOT fired yet"),
@@ -3109,7 +3109,7 @@ pub fn event_catalog_json(category: Option<&str>) -> Json {
 /// never run. Registration warns per phase,
 /// `events.info`/`events.list` expose `wired_phases`, and a
 /// unit test pins `wired == !wired_phases.is_empty()` plus
-/// phase subset and the 55/9/37 split. Only verified rows
+/// phase subset and the 57/9/37 split. Only verified rows
 /// move here: the 2026-12-16 promotion is the 25 server.rs
 /// wave-2 hooks checked at their trigger sites (18
 /// before|after, 7 after-only — tame/leash/unleash/dispense
@@ -3119,7 +3119,7 @@ pub fn event_catalog_json(category: Option<&str>) -> Json {
 /// server.rs hook, add/extend the row here in the same
 /// change — that is the wired claim.
 pub const WIRED_PHASES: &[(&str, &str)] = &[
-    // before|after (56)
+    // before|after (57)
     ("block.break", "before|after"), ("block.place", "before|after"),
     ("entity.damage", "before|after"), ("entity.spawn", "before|after"),
     ("player.chat", "before|after"), ("player.command", "before|after"),
@@ -3141,6 +3141,9 @@ pub const WIRED_PHASES: &[(&str, &str)] = &[
     ("server.shutdown", "before|after"),
     ("world.save", "before|after"),
     ("world.spawn_change", "before|after"),
+    // before|after via multiworld worlds.unload host call
+    // (before cancellable) + server.rs force-unload apply
+    ("world.unload", "before|after"),
     ("world.thunder_change", "before|after"),
     ("world.time_skip", "before|after"),
     // before|after completed 2026-12-16 in this file:
@@ -3335,7 +3338,7 @@ pub const SNAPSHOT_AFTER_EVENTS: &[&str] = &[
 
 /// Honest event counts, derived from the tables (never
 /// hand-typed): `(catalog, wired, next_wave, unqueued)`.
-/// Today `(223, 102, 5, 116)`; wired only moves when the
+/// Today `(223, 103, 5, 115)`; wired only moves when the
 /// integrator lands a verified hook + [`WIRED_PHASES`] row
 /// in the same merge (plan §2/§6 was 69 -> 80 -> 91 -> 99;
 /// waves 1+2 landed together in server.rs, so the count
@@ -3344,7 +3347,8 @@ pub const SNAPSHOT_AFTER_EVENTS: &[&str] = &[
 /// explosion only completed their before phase) -> 98,
 /// +1 snapshot gliding edge -> 99, +1 snapshot swimming
 /// edge -> 100, +1 snapshot hand-swap diff -> 101,
-/// +1 world.spawn_change -> 102, and
+/// +1 world.spawn_change -> 102,
+/// +1 world.unload (multiworld) -> 103, and
 /// only the 5 X events remain queued).
 pub fn event_counts() -> (usize, usize, usize, usize) {
     let catalog = EVENT_CATALOG.len();
@@ -3376,11 +3380,11 @@ pub fn event_counts() -> (usize, usize, usize, usize) {
 /// [`MUTABLE_REWRITE_NOT_HONOURED`], and
 /// `mutable_not_before_wired` +
 /// `mutable_rewrite_not_honoured(_fields)` name the gap.
-/// Today: unwired 122, before_wired 64, after_wired 92,
-/// cancellable 189 catalog / 63 today / 126 not honoured,
-/// mutable 144 catalog events (194 fields) / 58
-/// before-wired (87 fields) / 52 today (71 fields) /
-/// 86 not before-wired / 14 rewrite-not-honoured events
+/// Today: unwired 120, before_wired 66, after_wired 94,
+/// cancellable 189 catalog / 65 today / 124 not honoured,
+/// mutable 144 catalog events (194 fields) / 59
+/// before-wired (88 fields) / 53 today (72 fields) /
+/// 85 not before-wired / 14 rewrite-not-honoured events
 /// (16 fields) — all pinned by unit test, none of them
 /// hand-typed into the payload.
 pub fn event_counts_json() -> Json {
@@ -5526,6 +5530,13 @@ pub struct PluginManager {
     /// World snapshot data: {"time_of_day", "weather", "tick",
     /// "blocks": {"dim:x,y,z": {"block": …}}, "entities": […]}.
     snapshot_world: Json,
+    /// Multiworld registry shared with server.rs Game
+    /// (worlds.* host calls answer synchronously from it;
+    /// teleport/force-unload queue actions for Game, which
+    /// owns the players). None in unit tests / before
+    /// Game::new installs it: worlds.* then refuse with
+    /// not_available instead of inventing a registry.
+    multiworld: Option<Arc<Mutex<crate::multiworld::Multiworld>>>,
     /// Live read callbacks (preferred over snapshot data).
     host_callbacks: HostCallbacks,
     watchdog: Watchdog,
@@ -5597,6 +5608,7 @@ impl PluginManager {
             snapshot_players: json!([]),
             snapshot_server: json!({}),
             snapshot_world: json!({}),
+            multiworld: None,
             host_callbacks: HostCallbacks::default(),
             watchdog: Watchdog::default(),
             watchdog_started: false,
@@ -5719,6 +5731,45 @@ impl PluginManager {
     /// snapshots — either makes the read API answer real data.
     pub fn set_host_callbacks(&mut self, callbacks: HostCallbacks) {
         self.host_callbacks = callbacks;
+    }
+
+    /// Install the shared multiworld registry (server.rs
+    /// Game::new). The same Arc lives in Game; neither
+    /// side holds the lock across plugin dispatch, so a
+    /// handler calling worlds.* cannot deadlock.
+    pub fn set_multiworld(
+        &mut self,
+        multiworld: Arc<Mutex<crate::multiworld::Multiworld>>,
+    ) {
+        self.multiworld = Some(multiworld);
+    }
+
+    fn multiworld_registry(
+        &self,
+    ) -> Result<Arc<Mutex<crate::multiworld::Multiworld>>, String>
+    {
+        self.multiworld.clone().ok_or_else(|| {
+            "not_available: multiworld registry is not              installed (server not started)".to_string()
+        })
+    }
+
+    /// Players per world name, from the player snapshot
+    /// (`world` field fed by server.rs). At most one
+    /// snapshot refresh stale; Game rechecks on apply.
+    fn world_player_counts(
+        &self,
+    ) -> std::collections::HashMap<String, usize> {
+        let mut counts = std::collections::HashMap::new();
+        if let Some(list) = self.snapshot_players.as_array() {
+            for pl in list {
+                if let Some(w) = pl.get("world")
+                    .and_then(|w| w.as_str())
+                {
+                    *counts.entry(w.to_string()).or_insert(0) += 1;
+                }
+            }
+        }
+        counts
     }
 
     /// True when any plugin could receive a form response etc.
@@ -10017,6 +10068,254 @@ impl PluginManager {
                 }
             }
             "players.list" => Ok(self.snapshot_players.clone()),
+            // -- multiworld (worlds.*) ----------------------
+            // Registry ops answer synchronously (real errors,
+            // no queued guesswork); only teleport and
+            // force-unload queue for server.rs Game, which
+            // owns the players. The registry lock is never
+            // held across event dispatch.
+            "worlds.list" => {
+                let registry = self.multiworld_registry()?;
+                let counts = self.world_player_counts();
+                let mw = registry.lock().unwrap();
+                let mut worlds = Vec::new();
+                if let Some(main) = mw.world_json(
+                    &mw.main.name.clone(),
+                    counts.get(&mw.main.name).copied()
+                        .unwrap_or(0))
+                {
+                    worlds.push(main);
+                }
+                for (settings, _) in mw.list() {
+                    if let Some(doc) = mw.world_json(
+                        &settings.name,
+                        counts.get(&settings.name).copied()
+                            .unwrap_or(0))
+                    {
+                        worlds.push(doc);
+                    }
+                }
+                Ok(json!({"worlds": worlds}))
+            }
+            "worlds.get" | "worlds.info" => {
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                let registry = self.multiworld_registry()?;
+                let counts = self.world_player_counts();
+                let mw = registry.lock().unwrap();
+                let mut doc = mw.world_json(
+                    &name,
+                    counts.get(&name).copied().unwrap_or(0))
+                    .ok_or_else(|| format!(
+                        "not_found: world {name:?}"))?;
+                let dimension = if mw.is_main(&name) {
+                    mw.main.generator.dimension()
+                } else {
+                    mw.settings(&name)
+                        .map(|s| s.generator.dimension())
+                        .unwrap_or(0)
+                };
+                doc["dimension"] = json!(dimension);
+                Ok(doc)
+            }
+            "worlds.create" => {
+                let settings = crate::multiworld::
+                    settings_from_create_args(args)?;
+                let registry = self.multiworld_registry()?;
+                let counts = self.world_player_counts();
+                let name = settings.name.clone();
+                let doc = {
+                    let mut mw = registry.lock().unwrap();
+                    mw.create(settings)?;
+                    mw.world_json(&name, 0)
+                };
+                let _ = counts;
+                Ok(doc.unwrap_or_else(|| json!({"name": name})))
+            }
+            "worlds.load" => {
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                let registry = self.multiworld_registry()?;
+                let (doc, was_loaded) = {
+                    let mut mw = registry.lock().unwrap();
+                    let was_loaded = mw.is_loaded(&name)
+                        && !mw.is_main(&name);
+                    mw.load(&name)?;
+                    (mw.world_json(&name, 0), was_loaded)
+                };
+                let doc = doc.ok_or_else(|| format!(
+                    "not_found: world {name:?}"))?;
+                if !was_loaded {
+                    self.fire_after("world.load", json!({
+                        "world": name,
+                        "dimension": doc["generator"]
+                            .as_str()
+                            .and_then(crate::multiworld::
+                                Generator::parse)
+                            .map(|g| g.dimension())
+                            .unwrap_or(0),
+                        "seed": doc["seed"],
+                        "generator": doc["generator"],
+                        "main": false,
+                        "source": plugin_id,
+                    }));
+                }
+                Ok(doc)
+            }
+            "worlds.unload" => {
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                let force = match args.get("force") {
+                    None | Some(Json::Null) => false,
+                    Some(v) => v.as_bool().ok_or(
+                        "invalid_argument: force must be a                          boolean")?,
+                };
+                let registry = self.multiworld_registry()?;
+                let counts = self.world_player_counts();
+                let players =
+                    counts.get(&name).copied().unwrap_or(0);
+                {
+                    let mw = registry.lock().unwrap();
+                    if mw.is_main(&name) {
+                        return Err(format!(
+                            "invalid_argument: the main world                              {name:?} cannot be unloaded"));
+                    }
+                    if mw.settings(&name).is_none() {
+                        return Err(format!(
+                            "not_found: world {name:?}"));
+                    }
+                    if !mw.is_loaded(&name) {
+                        return Err(format!(
+                            "invalid_argument: world {name:?}                              is not loaded"));
+                    }
+                }
+                if players > 0 && !force {
+                    return Err(format!(
+                        "invalid_argument: world {name:?} has                          {players} player(s) inside; pass                          force:true to move them to the main                          world and unload"));
+                }
+                // world.unload before (cancellable).
+                let payload = json!({
+                    "world": name, "players": players,
+                    "force": force, "main": false,
+                    "source": plugin_id,
+                });
+                if self.gate_host_event(
+                    "world.unload", payload.clone()).is_none()
+                {
+                    return Ok(Self::cancelled_json());
+                }
+                if players > 0 {
+                    // Game moves the players to the main
+                    // world, unloads, fires the after phase.
+                    return Ok(self.queue_action(
+                        plugin_id, call, args));
+                }
+                let doc = {
+                    let mut mw = registry.lock().unwrap();
+                    mw.unload(&name)?;
+                    mw.world_json(&name, 0)
+                };
+                self.fire_after("world.unload", payload);
+                Ok(doc.unwrap_or_else(|| json!({"name": name})))
+            }
+            "worlds.delete" => {
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                let registry = self.multiworld_registry()?;
+                let counts = self.world_player_counts();
+                let players =
+                    counts.get(&name).copied().unwrap_or(0);
+                if players > 0 {
+                    return Err(format!(
+                        "invalid_argument: world {name:?} has                          {players} player(s) inside; teleport                          them out or force-unload first"));
+                }
+                let mut mw = registry.lock().unwrap();
+                mw.delete(&name)?;
+                Ok(json!({"ok": true, "deleted": name}))
+            }
+            "worlds.clone" => {
+                let from = Self::host_text(
+                    call, args, "from", 64, true)?;
+                let to = Self::host_text(
+                    call, args, "to", 64, true)?;
+                let registry = self.multiworld_registry()?;
+                let doc = {
+                    let mut mw = registry.lock().unwrap();
+                    mw.clone_world(&from, &to)?;
+                    mw.world_json(&to, 0)
+                };
+                Ok(doc.unwrap_or_else(|| json!({"name": to})))
+            }
+            "worlds.set" => {
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                let key = Self::host_text(
+                    call, args, "key", 32, true)?;
+                let Some(value) = args.get("value") else {
+                    return Err(
+                        "invalid_argument: worlds.set needs a \"value\" (null clears gamemode/difficulty/pvp)"
+                            .into());
+                };
+                let registry = self.multiworld_registry()?;
+                let doc = {
+                    let mut mw = registry.lock().unwrap();
+                    mw.set(&name, &key, value)?;
+                    mw.world_json(&name, 0)
+                };
+                // Occupants get the new gamemode/difficulty/
+                // pvp immediately, not only on next entry.
+                let _ = self.queue_action(
+                    plugin_id, "worlds.refresh_players",
+                    &json!({"name": name}));
+                Ok(doc.unwrap_or_else(|| json!({"name": name})))
+            }
+            "worlds.teleport" => {
+                let world = Self::host_text(
+                    call, args, "world", 64, true)?;
+                if args.get("player").is_none() {
+                    return Err(
+                        "invalid_argument: worlds.teleport needs a \"player\"".into());
+                }
+                for axis in ["x", "y", "z"] {
+                    if let Some(v) = args.get(axis) {
+                        let n = v.as_f64().filter(
+                            |n| n.is_finite());
+                        let (lo, hi) = if axis == "y" {
+                            (-512.0, 8192.0)
+                        } else {
+                            (-30_000_000.0, 30_000_000.0)
+                        };
+                        match n {
+                            Some(n) if (lo..=hi).contains(&n) => {}
+                            _ => return Err(format!(
+                                "invalid_argument: {axis} must                                  be a finite number {lo}..{hi}")),
+                        }
+                    }
+                }
+                let registry = self.multiworld_registry()?;
+                {
+                    let mw = registry.lock().unwrap();
+                    if !mw.is_main(&world)
+                        && mw.settings(&world).is_none()
+                    {
+                        return Err(format!(
+                            "not_found: world {world:?}"));
+                    }
+                }
+                // A named player who is not online must not
+                // silently queue into nothing (empty snapshot
+                // cannot prove absence, mirroring
+                // command.dispatch).
+                if self.snapshot_players.as_array()
+                    .map(|list| !list.is_empty())
+                    .unwrap_or(false)
+                    && self.player_record(args).is_none()
+                {
+                    return Err(
+                        "invalid_argument: worlds.teleport                          player is not online".into());
+                }
+                Ok(self.queue_action(plugin_id, call, args))
+            }
             "player.give" => {
                 Self::validate_legacy_write(call, args)?;
                 // Optional `nbt` (JSON or SNBT string) is
@@ -13527,16 +13826,20 @@ fn known_animation(name: &str) -> bool {
 
 /// Capability a host call needs, if any. `None` = always allowed
 /// (log, stats, platform info, custom events).
-fn required_capability(call: &str) -> Option<&'static str> {
+pub(crate) fn required_capability(call: &str) -> Option<&'static str> {
     Some(match call {
         "world.get_block" | "world.get_time" | "world.time"
         | "world.get_spawn" | "world.get_weather" | "world.weather"
-        | "world.get_biome" | "world.list_chunks" => "world.read",
+        | "world.get_biome" | "world.list_chunks"
+        | "worlds.list" | "worlds.get" | "worlds.info" =>
+            "world.read",
         "world.set_block" | "world.set_spawn" | "world.set_time"
         | "world.set_weather" | "world.drop_item"
         | "world.create_explosion" | "world.strike_lightning"
         | "world.play_sound" | "world.spawn_particle"
-        | "world.stop_sound" =>
+        | "world.stop_sound"
+        | "worlds.create" | "worlds.load" | "worlds.unload"
+        | "worlds.delete" | "worlds.clone" | "worlds.set" =>
             "world.write",
         "entity.get" | "entity.list" | "entity.effects"
         | "ai.list" | "ai.get" | "ai.goals" => "entity.read",
@@ -13561,7 +13864,8 @@ fn required_capability(call: &str) -> Option<&'static str> {
         | "player.clear_inventory"
         | "inventory.set_item" | "inventory.clear"
         | "inventory.remove_item" | "player.play_animation"
-        | "player.stop_sound" => "player.write",
+        | "player.stop_sound" | "worlds.teleport" =>
+            "player.write",
         "broadcast" | "player.send_message"
         | "player.send_title" | "player.send_actionbar" =>
             "chat.send",
@@ -14737,7 +15041,7 @@ children = ["demo.kit"]
         // command reaches dispatch and reports "plugin not
         // running" — proof the gate passed, no handler ran.
         // No event wiring changes: wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("command-execution-gate");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.perm_defaults.insert(
@@ -16245,12 +16549,12 @@ entry = "main.py"
         // Derived honesty breakdown (2026-12-16 re-audit):
         // exact pins, so a promotion must move them in the
         // same change; identities must hold regardless.
-        assert_eq!(counts["unwired"], 121);
-        assert_eq!(counts["before_wired"], 65);
-        assert_eq!(counts["after_wired"], 93);
+        assert_eq!(counts["unwired"], 120);
+        assert_eq!(counts["before_wired"], 66);
+        assert_eq!(counts["after_wired"], 94);
         assert_eq!(counts["cancellable_catalog"], 189);
-        assert_eq!(counts["cancellable_today"], 64);
-        assert_eq!(counts["cancellable_not_honoured"], 125);
+        assert_eq!(counts["cancellable_today"], 65);
+        assert_eq!(counts["cancellable_not_honoured"], 124);
         // Mutable honesty (2026-12-16): catalog contract
         // vs before-wired vs rewritable today; the
         // not-honoured table is the only subtraction, and
@@ -16331,9 +16635,9 @@ entry = "main.py"
             + counts["cancellable_not_honoured"]
                 .as_u64().unwrap(),
             counts["cancellable_catalog"].as_u64().unwrap());
-        // before_wired = both + before-only (56 + 9);
+        // before_wired = both + before-only (57 + 9);
         // the one before-wired non-cancellable event is
-        // server.shutdown, hence 65 vs 64 cancellable.
+        // server.shutdown, hence 66 vs 65 cancellable.
         assert_eq!(counts["before_wired"].as_u64().unwrap(),
             counts["wired_before_after"].as_u64().unwrap()
             + counts["wired_before_only"].as_u64().unwrap());
@@ -16346,11 +16650,11 @@ entry = "main.py"
             .map(|c| c[key].as_u64().unwrap()).sum::<u64>();
         assert_eq!(sum("catalog"), catalog as u64);
         assert_eq!(sum("wired"), wired as u64);
-        assert_eq!(sum("unwired"), 121);
+        assert_eq!(sum("unwired"), 120);
         for (cat, total, wired_in) in [
             ("player", 63, 38), ("entity", 55, 19),
             ("block", 36, 8), ("inventory", 20, 11),
-            ("world", 18, 11), ("server", 12, 5),
+            ("world", 18, 12), ("server", 12, 5),
             ("vehicle", 8, 0), ("hanging", 2, 0),
         ] {
             let row = cats.iter()
@@ -16855,11 +17159,11 @@ entry = "main.py"
                 other => panic!("{} bad wired_phases {:?}", e.name, other),
             }
         }
-        // 56/9/37 = 102 wired: world.spawn_change is now wired; previously dimension_change completed
+        // 57/9/37 = 103 wired: world.unload (multiworld) + world.spawn_change are now wired; previously dimension_change completed
         // before|after via the snapshot dimension diff
         // (2026-12-16); total unchanged, split re-pinned,
         // not loosened.
-        assert_eq!((both, before, after), (56, 9, 37),
+        assert_eq!((both, before, after), (57, 9, 37),
             "wired-phase audit drifted; update WIRED_PHASES + docs");
         assert_eq!(both + before + after, WIRED_PHASES.len());
         assert!(phase_wired("player.move", "before"));
@@ -17246,9 +17550,9 @@ entry = "main.py"
         // re-auditing server.rs fire sites and updating
         // WIRED_PHASES in the same change.
         assert_eq!(EVENT_CATALOG.len(), 223);
-        assert_eq!(WIRED_PHASES.len(), 102);
+        assert_eq!(WIRED_PHASES.len(), 103);
         assert_eq!(EVENT_CATALOG.iter().filter(|e| e.wired).count(),
-                   102);
+                   103);
         for e in EVENT_CATALOG {
             // cancellable_today is exactly the before-wired
             // subset of the catalog contract.
@@ -17714,7 +18018,7 @@ entry = "main.py"
             "player.bed_enter", json!({})).is_some());
         assert!(mgr.fire_next_wave_before(
             "player.sneak_toggle", json!({})).is_some());
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         assert!(!mgr.fire_next_wave_after("no.such_event",
                                           json!({})));
         // Load announcement is consumed once, even with no
@@ -17736,7 +18040,7 @@ entry = "main.py"
         // Contracts mirror the queue exactly, in order, and
         // agree with the catalog (mutable, phases) + hooks.
         assert_eq!(X_CHANNEL_CONTRACTS.len(), 5);
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         for (contract, name) in X_CHANNEL_CONTRACTS.iter()
             .zip(NEXT_WAVE_EVENTS.iter())
         {
@@ -17884,7 +18188,7 @@ entry = "main.py"
         assert_eq!(mgr.gate_x_intent(
             "inventory.craft", json!({})), XGate::Invalid,
             "non-X event has no X gate");
-        assert_eq!(event_counts(), (223, 102, 5, 116),
+        assert_eq!(event_counts(), (223, 103, 5, 115),
             "X dispatch must not move the wired count");
         assert_eq!(wave_wired_target(3), 106,
             "106 stays a target, not a claim");
@@ -17908,7 +18212,7 @@ entry = "main.py"
             assert!(event_def(name).unwrap().wiring
                 .contains("NOT fired yet"), "{}", name);
         }
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("hostgates2");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -17973,7 +18277,7 @@ entry = "main.py"
             assert!(event_def(name).unwrap().wiring
                 .contains("NOT fired yet"), "{}", name);
         }
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         assert_eq!(wave_wired_target(3), 106);
         // Phase split: 55 before|after / 9 before / 37 after
         // (gliding/swim/swap_hand after-only snapshot edges
@@ -18041,7 +18345,7 @@ entry = "main.py"
         }
         assert!(event_def("entity.despawn").unwrap().wiring
             .contains("does NOT honour it yet"));
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("hostgates4");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -18082,7 +18386,7 @@ entry = "main.py"
     fn wave_plan_counts_and_duplicate_after_guard() {
         // Waves 1 (S) + 2 (M) landed in server.rs, +1 host-call
         // gate in this file + snapshot gliding/swimming
-        // edges: 102 wired today; only wave 3 (5 X
+        // edges: 103 wired today; only wave 3 (5 X
         // events) -> 106.
         for (wave, n, target) in
             [(1u8, 0usize, 101usize), (2, 0, 101), (3, 5, 106)]
@@ -18091,7 +18395,7 @@ entry = "main.py"
                 .filter(|h| h.wave == wave).count(), n);
             assert_eq!(wave_wired_target(wave), target);
         }
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         // Honest cancellable-before: 0/5 — every remaining
         // row is X-class with no channel yet.
         assert_eq!(NEXT_WAVE_HOOKS.iter()
@@ -18452,7 +18756,7 @@ entry = "main.py"
         // with invalid_argument and queue nothing; SDK-shaped
         // calls still queue. No event fires here, so the
         // honest wired count stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("legacy-write-validation");
         let mut mgr = PluginManager::new(dir.clone(), true);
         let bad: &[(&str, Json)] = &[
@@ -18545,7 +18849,7 @@ entry = "main.py"
         // and clear-slot/clear-name idioms still queue.
         // No event wiring changes: honest count stays,
         // the 5 X events remain unwired.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         for name in NEXT_WAVE_EVENTS {
             assert!(!event_def(name).unwrap().wired, "{}", name);
             assert!(!cancellable_today(name), "{}", name);
@@ -18692,7 +18996,7 @@ entry = "main.py"
         // spawning threads. Bad shapes now refuse and
         // mutate nothing; SDK-shaped calls still work.
         // No event wiring changes: honest count stays.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("stateful-host-validation");
         std::fs::create_dir_all(dir.join("data")).unwrap();
         let mut mgr = PluginManager::new(dir.clone(), true);
@@ -18915,7 +19219,7 @@ entry = "main.py"
         // 2026-12-16 vitals/entity hardening wave, this
         // file only: refused calls queue/fire nothing,
         // wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("vitals");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -19000,7 +19304,7 @@ entry = "main.py"
         // 2026-12-16 animation/sound hardening wave, this
         // file only: refused calls queue/fire nothing,
         // wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("animsound");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -19076,7 +19380,7 @@ entry = "main.py"
         // 2026-12-16 gated-write hardening wave, this
         // file only: refused calls queue/fire nothing,
         // wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("gatedwrites");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -19168,7 +19472,7 @@ entry = "main.py"
         // it from the mutable event record) used to answer
         // true for every node. Refused calls queue/fire
         // nothing, wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("hasperm");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -19253,7 +19557,7 @@ entry = "main.py"
         // fall through to console in server.rs, and forged
         // op/console fields rode queued actions. Refused
         // calls queue/fire nothing, wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("player-identity");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -19369,7 +19673,7 @@ entry = "main.py"
         // retarget to dimension 0 / the caller's own
         // stats, or echo unbounded. Refused reads mutate/
         // queue/fire nothing, wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("read-query");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(json!([
@@ -19518,7 +19822,7 @@ entry = "main.py"
         // so mirror/pending and applier cannot disagree
         // on defaults or identity. Refused calls mutate/
         // queue/fire nothing, wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("ui-canonical");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(json!([
@@ -19651,7 +19955,7 @@ entry = "main.py"
         // instead of silently defaulting (some fail-open:
         // dropped permission node, console allowed,
         // capability granted). Wired stays 101/223.
-        assert_eq!(event_counts(), (223, 102, 5, 116));
+        assert_eq!(event_counts(), (223, 103, 5, 115));
         let dir = temp_dir("registration");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.plugins.push(Plugin {
