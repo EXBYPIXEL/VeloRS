@@ -25,7 +25,7 @@ def download_btn(p, cls, label):
         d = {"name": p["name"], "version": p["version"],
              "folder": pkg.get("folder") or p["slug"],
              "base": pkg["base"], "files": pkg["files"]}
-        return (f'<button type="button" class="{cls}" '
+        return (f'<button type="button" id="download" class="{cls}" '
                 f'data-plugin-download="{esc(json.dumps(d))}">{label}</button>')
     return f'<a class="{cls}" href="{esc(p.get("download_url") or p["repository"])}" rel="noopener">{label}</a>'
 
@@ -192,7 +192,7 @@ def main():
 <link rel="icon" type="image/png" href="../../assets/favicon.png">
 <link rel="manifest" href="../../site.webmanifest">
 <link rel="preload" href="../../assets/fonts/minecraft-five-bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../../assets/style.css?v=dl25-20251226">
+<link rel="stylesheet" href="../../assets/style.css?v=dl26-20251226">
 <script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>
 </head>
 <body>{header}<main class="page"><div class="wrap">
@@ -205,9 +205,9 @@ def main():
 <p class="lead">{esc(p['description'])}</p>
 <div class="tags"><span class="tag">{esc(p['category'])}</span><span class="tag purple">{esc(p['language'])}</span><span class="tag">v{esc(p['version'])}</span><span class="tag">{esc(p['status'].title())}</span>{tags}</div>
 <div class="btns" style="justify-content:flex-start">
-{download_btn(p, "btn primary", "Download " + esc(p['name']) + " (.zip)")}
-<a class="btn" href="{esc(p['repository'])}" rel="noopener">Source</a>
-<a class="btn" href="../../docs/">Plugin API docs</a>
+{download_btn(p, "btn primary", '<svg class="ic" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg>Download ' + esc(p['name']))}
+<a class="btn" href="{esc(p['repository'])}" rel="noopener"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-github"></use></svg>Source</a>
+<a class="btn" href="../../docs/"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Plugin API docs</a>
 </div>
 </div>
 </section>
@@ -233,9 +233,9 @@ def main():
 <p class="mut small">Description loads live from the plugin owner's README; the text above is also indexed for search.</p>
 </aside>
 </div>
-</div>{footer}<script src="../../assets/header.js?v=dl25-20251226" defer></script>
-<script src="../../assets/plugin-page.js?v=dl25-20251226" defer></script>
-<script src="../../assets/plugin-download.js?v=dl25-20251226" defer></script></body>
+</div>{footer}<script src="../../assets/header.js?v=dl26-20251226" defer></script>
+<script src="../../assets/plugin-page.js?v=dl26-20251226" defer></script>
+<script src="../../assets/plugin-download.js?v=dl26-20251226" defer></script></body>
 </html>
 """
         out = SITE / "plugins" / slug / "index.html"
@@ -245,7 +245,7 @@ def main():
 <a class="plugin-card-img" href="{slug}/"><img src="{esc(cover)}" alt="{esc(p['name'])} cover image" loading="lazy" width="1024" height="1024"></a><div class="plugin-card-body">
 <h3><a href="{slug}/">{esc(p['name'])}</a></h3><p>{esc(p['description'])}</p>
 <div class="tags"><span class="tag">{esc(p['category'])}</span><span class="tag purple">{esc(p['language'])}</span><span class="tag">v{esc(p['version'])}</span><span class="tag">{esc(p['status'].title())}</span></div>
-<p class="plugin-meta">by {esc(p['author'])} · <a href="{slug}/">Plugin page</a> · <a href="{esc(p['repository'])}" rel="noopener">Source</a></p><div class="plugin-card-actions">{download_btn(p, "btn store", "Download .zip")}<a class="btn" href="{slug}/">View plugin</a></div></div></article>''')
+<p class="plugin-meta">by {esc(p['author'])} · <a href="{slug}/">Plugin page</a> · <a href="{esc(p['repository'])}" rel="noopener">Source</a></p><div class="plugin-card-actions"><a class="btn store" href="{slug}/#download"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg>Download</a><a class="btn" href="{slug}/"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>View plugin</a></div></div></article>''')
         items.append({"@type": "ListItem", "position": len(items) + 1, "url": url,
                       "item": {"@type": "SoftwareApplication", "name": p["name"],
                                "description": p["description"], "url": url, "image": cover,

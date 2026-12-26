@@ -904,3 +904,7 @@ header.site.is-open.is-scrolled .hdr-shell{border-bottom:none}
 /* velors-dl25: direct plugin package download */
 .plugin-card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
 .plugin-card-actions .btn{flex:1 1 auto;text-align:center}
+
+/* velors-dl26: pixel icons in buttons, download anchor */
+.btn{gap:8px}
+#download{scroll-margin-top:110px}
