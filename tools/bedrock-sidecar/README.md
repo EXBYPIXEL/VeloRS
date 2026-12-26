@@ -1,6 +1,6 @@
 # bedrock-sidecar — Bedrock worldgen as a separate process
 
-A small Go program that imports the [Bedrock](https://github.com/bedrock-bedrock/worldgen)
+A small Go program that imports the [Bedrock](https://github.com/helix-bedrock/worldgen)
 world-generation library and serves generated Bedrock chunks
 (overworld, nether, end) to velors over stdin/stdout. The Rust
 client is `src/bedrock_sidecar.rs` (std-only) and **is wired into

@@ -3303,8 +3303,11 @@ pub fn plan_cues_in_dim(
         }
         CueTrigger::UseTick { kind } => {
             let cues = match kind {
-                UseKind::Eat => vec![sound(
-                    sound_event::EAT, kind.catalog_row())],
+                // Resolve eating by name, independent of the
+                // LevelSoundEvent entity identifier / sound table.
+                UseKind::Eat => vec![cue(
+                    play_sound_packet(sound::EAT, pos, 1.0, 1.0),
+                    Nearby, kind.catalog_row())],
                 UseKind::Drink => vec![sound(
                     sound_event::DRINK, kind.catalog_row())],
                 UseKind::Brush => vec![sound(

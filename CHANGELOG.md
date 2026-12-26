@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased changes based on 0.8.5
+
+- Complete bow and crossbow use on release. Cancel interrupted draws and
+  meals on a hand change and ignore stale releases from other hotbar slots.
+- Send the named eating sound during the existing consumption loop.
+- Place creative substitutes beside their vanilla equivalents and omit
+  state-only entries from the menu. Preserve creative entry ids.
+- Offer an optional texture pack to native 1.21.50 clients.
+  See [resource pack setup](resource_packs/README.md).
+- Use the Helix module repositories already named in both Go manifests.
+  Keep the existing commit and data pins. Align Cargo.lock with 0.8.5.
+
 ## 0.8.5 (2026-12-25)
 
 - Performance: non-blocking mob AI IPC, movement coalescing and

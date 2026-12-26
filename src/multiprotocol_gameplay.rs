@@ -1100,41 +1100,6 @@ pub fn item_registry_packet_for(protocol: u32)
     Some(w.finish())
 }
 
-fn creative_group_index(entry_id: u64, stack: &ItemStack)
-    -> usize
-{
-    if let Some(entry) =
-        crate::inventory::creative_catalog_entry(entry_id)
-    {
-        return (entry.category as i32 - 1).clamp(0, 3) as usize;
-    }
-    // Substitute entries: plants to Nature, building forms to
-    // Construction, the rest to Items.
-    let original = stack_original(stack)
-        .unwrap_or_else(|| stack.name.clone());
-    let short = original.rsplit(':').next().unwrap_or("");
-    if [
-        "bush", "flower", "grass", "litter", "wildflowers",
-        "leaves", "sapling", "mushroom", "shrub", "dandelion",
-    ]
-    .iter()
-    .any(|needle| short.contains(needle))
-    {
-        1
-    } else if [
-        "shelf", "slab", "stairs", "wall", "bricks", "pillar",
-        "planks", "log", "wood", "door", "fence", "copper",
-        "chain", "bars", "lantern", "chest", "statue",
-    ]
-    .iter()
-    .any(|needle| short.contains(needle))
-    {
-        0
-    } else {
-        3
-    }
-}
-
 /// CreativeContent in this protocol's shape, entry ids and
 /// order identical to native so CreativeCreate echoes map to
 /// the same server template. Substitute entries carry the
@@ -1149,8 +1114,9 @@ pub fn creative_content_packet_for(protocol: u32) -> Vec<u8> {
     let mut w = Writer::with_capacity(64_000);
     w.packet(PK_CREATIVE_CONTENT);
     if protocol < 776 {
-        w.varuint(items.len() as u64);
-        for (i, stack) in items.iter().enumerate() {
+        w.varuint(packets::creative_menu().len() as u64);
+        for &(i, _) in packets::creative_menu() {
+            let stack = &items[i];
             w.varuint(i as u64 + 1);
             let mut one = stack.clone();
             one.count = 1;
@@ -1183,14 +1149,15 @@ pub fn creative_content_packet_for(protocol: u32) -> Vec<u8> {
             form,
         );
     }
-    w.varuint(items.len() as u64);
-    for (i, stack) in items.iter().enumerate() {
+    w.varuint(packets::creative_menu().len() as u64);
+    for &(i, group) in packets::creative_menu() {
+        let stack = &items[i];
         let entry_id = i as u64 + 1;
         w.varuint(entry_id);
         let mut one = stack.clone();
         one.count = 1;
         write_wire_stack(&mut w, protocol, Some(&one), form);
-        w.varuint(creative_group_index(entry_id, stack) as u64);
+        w.varuint(group as u64);
     }
     w.finish()
 }
@@ -4237,6 +4204,34 @@ mod gameplay_tests {
                 packet_id_and_payload(&packet).unwrap();
             assert_eq!(pid, PK_CREATIVE_CONTENT);
             assert!(packet.len() > 10_000, "{protocol}");
+            let form = stack_form_creative(*protocol);
+            let mut r = Reader::new(&packet);
+            assert_eq!(r.varuint(), Some(PK_CREATIVE_CONTENT));
+            if *protocol >= 776 {
+                assert_eq!(r.varuint(), Some(4));
+                for tab in 1..=4 {
+                    let category = if *protocol >= 2168 {
+                        r.u8().map(i32::from)
+                    } else {
+                        r.lei32()
+                    };
+                    assert_eq!(category, Some(tab));
+                    assert!(!r.string().unwrap().is_empty());
+                    assert!(read_raw_stack(&mut r, form).unwrap().is_some());
+                }
+            }
+            let menu = packets::creative_menu();
+            assert_eq!(r.varuint(), Some(menu.len() as u64));
+            for &(i, group) in menu {
+                assert_eq!(r.varuint(), Some(i as u64 + 1));
+                let stack = read_raw_stack(&mut r, form).unwrap()
+                    .unwrap_or_else(|| panic!("{protocol}: air at {i}"));
+                assert_eq!(stack.count, 1);
+                if *protocol >= 776 {
+                    assert_eq!(r.varuint(), Some(group as u64));
+                }
+            }
+            assert_eq!(r.remaining(), 0, "trailing bytes on {protocol}");
             if *protocol >= 776 {
                 let registry_packet =
                     item_registry_packet_for(*protocol).unwrap();

@@ -7,7 +7,7 @@
 # same as the worldgen sidecar.
 set -euo pipefail
 cd "$(dirname "$0")"
-BEDROCK_REPO="${BEDROCK_ENTITY_REPO:-https://github.com/bedrock-bedrock/entity}"
+BEDROCK_REPO="${BEDROCK_ENTITY_REPO:-https://github.com/helix-bedrock/entity}"
 BEDROCK_COMMIT="5f83976267405c907390f9ed82016c490d0f8d25"
 DEST=".bedrock/entity"
 if [ -L "$DEST" ]; then

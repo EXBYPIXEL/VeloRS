@@ -10428,11 +10428,12 @@ mod tests_bh_crafting_match_index {
             assert_eq!(output.name, "minecraft:flint_and_steel");
         }
 
-        // No match: one plank, and a foreign-namespace
-        // plank pair (never aliased to vanilla).
-        assert!(match_grid(&vec![
+        // A single plank makes a button. A foreign-namespace
+        // plank pair must never alias to vanilla.
+        let (_, output) = match_grid(&[
             cell("minecraft:spruce_planks"), None, None, None,
-        ]).is_none());
+        ]).unwrap();
+        assert_eq!(output.name, "minecraft:spruce_button");
         assert!(match_grid(&vec![
             cell("other:spruce_planks"), None,
             cell("other:spruce_planks"), None,
@@ -11249,10 +11250,9 @@ mod tests_crafting_duplicate_pool_plan {
 mod tests_crafting_empty_carrier_audit {
     use super::*;
 
-    // Well-formed root compound {x: 5}, as in the
-    // carrier tests above.
+    // Bedrock LE root compound {x: 5}, one-byte key.
     fn carrier() -> Vec<u8> {
-        vec![10, 0, 0, 1, 0, 1, b'x', 5, 0]
+        vec![10, 0, 0, 1, 1, 0, b'x', 5, 0]
     }
     fn phantom_bundle() -> Stack {
         let mut phantom = Stack::with_bundle(

@@ -366,7 +366,13 @@ velors follows PocketMine-MP and PaperMC behaviour where it matters to players a
 
 ## Resource Packs & Behavior Packs
 
-Resource and behavior pack delivery is not implemented yet; `resource_packs/` and `behavior_packs/` folders are created and scanned at startup and on `/reload`, ready for the pack phase. The full vanilla registries (blocks, items, biomes, entity identifiers) are embedded, so clients join with correct names, states and creative inventory without extra packs.
+Bedrock 1.21.50 clients can download one optional texture pack. Put it in
+`resource_packs/served/server.mcpack`, keep `resource-packs-enabled=true`
+and restart. See [pack setup and limits](resource_packs/README.md).
+Other protocols retain the empty pack handshake. Behavior packs are scanned
+only.
+
+The full vanilla registries (blocks, items, biomes, entity identifiers) are embedded, so clients join with correct names, states and creative inventory without extra packs.
 
 ## Performance
 

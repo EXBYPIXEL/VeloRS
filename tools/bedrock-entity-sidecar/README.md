@@ -1,7 +1,7 @@
 # bedrock-entity-sidecar
 
 Separate Go process importing Bedrock entity
-(github.com/bedrock-bedrock/entity, PolyForm Noncommercial +
+(github.com/helix-bedrock/entity, PolyForm Noncommercial +
 additional permissions; see LICENSE.bedrock / NOTICE.bedrock.md /
 ADDITIONAL-PERMISSIONS.bedrock.md). Never vendored into velors;
 `install.sh` clones the pinned commit at install time and

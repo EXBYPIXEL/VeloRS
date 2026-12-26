@@ -18,7 +18,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-BEDROCK_REPO="${BEDROCK_REPO:-https://github.com/bedrock-bedrock/worldgen}"
+BEDROCK_REPO="${BEDROCK_REPO:-https://github.com/helix-bedrock/worldgen}"
 BEDROCK_COMMIT="995e1f2cec685921d338e57bfd71684ae37ca4b1"
 DEST=".bedrock/worldgen"
 
