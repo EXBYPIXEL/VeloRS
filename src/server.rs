@@ -875,6 +875,19 @@ pub struct World {
     /// `VelorsChunkState`).
     velors_chunks:
         DashMap<(i32, i32, i32), Arc<VelorsChunkState>>,
+    /// Imported Bedrock world store, when this World is
+    /// a converted Bedrock world (main or extra). An
+    /// imported chunk is authoritative: `chunk` checks
+    /// the store before any engine generation and never
+    /// generates over it; only a chunk the store does
+    /// not contain generates, with the imported seed and
+    /// the imported generator (normal = selected engine,
+    /// flat/void = flat/void). Reads are lazy per chunk
+    /// (single-flight gen lock), never a whole-map load.
+    /// Installed once at boot/load, before chunk use.
+    imported: RwLock<
+        Option<Arc<crate::bedrock_import::ImportedWorldStore>>,
+    >,
 }
 
 fn dim_idx(dim: i32) -> usize {
@@ -974,7 +987,25 @@ impl World {
             velors_fallback_logged: AtomicBool::new(false),
             velors_ready_logged: AtomicBool::new(false),
             velors_chunks: DashMap::new(),
+            imported: RwLock::new(None),
         }
+    }
+
+    /// Attach the converted Bedrock store (boot for the
+    /// main world, multiworld load for an extra world),
+    /// before any chunk of this World is requested.
+    pub fn set_imported(
+        &self,
+        store: Arc<crate::bedrock_import::ImportedWorldStore>,
+    ) {
+        *self.imported.write().unwrap() = Some(store);
+    }
+
+    pub fn imported_metadata(
+        &self,
+    ) -> Option<crate::bedrock_import::ImportedMetadata> {
+        self.imported.read().unwrap()
+            .as_ref().map(|s| s.metadata().clone())
     }
 
     pub fn worldgenerator(&self) -> WorldGenerator {
@@ -1244,6 +1275,16 @@ impl World {
     }
 
     pub fn spawn_point(&self) -> Vec3 {
+        // Imported world: the Bedrock spawn from
+        // level.dat metadata, not a generated-terrain
+        // search (a saved velors level-state spawn still
+        // wins over this in Game::new once the world has
+        // been played here).
+        if let Some(md) = self.imported_metadata() {
+            return (md.spawn[0] as f32,
+                    md.spawn[1] as f32,
+                    md.spawn[2] as f32);
+        }
         let options = *self.options.read().unwrap();
         // Spawn search sees the same live checkerboard
         // selection as chunk generation; its error fails
@@ -1681,7 +1722,86 @@ impl World {
         // options therefore always pair with biome
         // selections at least as new, never the previous
         // config's.
-        let options = *self.options.read().unwrap();
+        let mut options = *self.options.read().unwrap();
+        // Imported Bedrock chunk: authoritative, checked
+        // before either engine and never generated over.
+        // Water/extras install into the bedrock_chunks
+        // carry exactly like a sidecar chunk, so encode
+        // (waterlogged layer) and materialise (block
+        // entities / entities / pending ticks, no java
+        // structure records) work unchanged; the edits
+        // overlay below still applies on top. A store
+        // read error refuses the chunk (fail closed)
+        // instead of substituting generated terrain over
+        // the imported world.
+        let imported_store =
+            self.imported.read().unwrap().clone();
+        let mut from_imported = false;
+        let imported_chunk = match &imported_store {
+            Some(store) if store.contains(dim, cx, cz) => {
+                match store.chunk(dim, cx, cz) {
+                    Some(Ok(ic)) => {
+                        self.aquifer_fluid_updates
+                            .remove(&(dim, cx, cz));
+                        self.velors_chunks
+                            .remove(&(dim, cx, cz));
+                        self.bedrock_chunks.insert(
+                            (dim, cx, cz),
+                            Arc::new(BedrockChunkState {
+                                water: ic.water,
+                                extras: Mutex::new(Some(
+                                    BedrockChunkExtras {
+                                        block_entities:
+                                            ic.block_entities,
+                                        entities: ic.entities,
+                                        ticks: ic.ticks,
+                                    })),
+                            }));
+                        from_imported = true;
+                        Some(ic.chunk)
+                    }
+                    Some(Err(e)) => {
+                        let msg = format!(
+                            "imported chunk dim={dim} {cx},{cz}                              cannot be read: {e}; refusing to                              generate over the imported world");
+                        log_line(format!("[import] [!] {msg}"));
+                        panic!("{msg}");
+                    }
+                    None => {
+                        let msg = format!(
+                            "imported store lists chunk                              dim={dim} {cx},{cz} but returned                              none; refusing to generate over                              the imported world");
+                        log_line(format!("[import] [!] {msg}"));
+                        panic!("{msg}");
+                    }
+                }
+            }
+            _ => None,
+        };
+        if imported_chunk.is_none() {
+            if let Some(store) = &imported_store {
+                // Missing chunk in an imported world: the
+                // imported generator decides — normal
+                // generates with the selected engine and
+                // the imported seed (World.seed), flat/void
+                // stay flat/void. The server level-type
+                // does not override an imported world.
+                match crate::multiworld::imported_world_type(
+                    &store.metadata().generator)
+                {
+                    "flat" => {
+                        options.flat = true;
+                        options.void = false;
+                    }
+                    "void" => {
+                        options.void = true;
+                        options.flat = false;
+                    }
+                    _ => {
+                        options.flat = false;
+                        options.void = false;
+                    }
+                }
+            }
+        }
         let flat_biome_id =
             self.flat_biome_id.read().unwrap().clone();
         let checkerboard_source =
@@ -1705,7 +1825,8 @@ impl World {
             2 => self.dimensions_enabled.read().unwrap().1,
             _ => false,
         };
-        let bedrock_chunk = if matches!(dim, 0 | 1 | 2)
+        let bedrock_chunk = if imported_chunk.is_none()
+            && matches!(dim, 0 | 1 | 2)
             && dimension_enabled
             && self.worldgenerator() == WorldGenerator::Bedrock
             && !options.is_flat_or_void()
@@ -1742,14 +1863,16 @@ impl World {
         } else {
             None
         };
-        let from_bedrock = bedrock_chunk.is_some();
+        let from_bedrock = bedrock_chunk.is_some()
+            || from_imported;
         // java engine: Velors wholesale generator from
         // the fetched bundle + prepared resources. Strict
         // (production): any failure refuses generation --
         // the bundle was fetched at boot, so reaching here
         // broken means the selected engine is broken, and
         // local generation must not silently take over.
-        let velors_chunk = if bedrock_chunk.is_none()
+        let velors_chunk = if imported_chunk.is_none()
+            && bedrock_chunk.is_none()
             && matches!(dim, 0 | 1 | 2)
             && dimension_enabled
             && self.worldgenerator() == WorldGenerator::Java
@@ -1781,7 +1904,9 @@ impl World {
         } else {
             None
         };
-        let mut chunk = if let Some(chunk) = bedrock_chunk {
+        let mut chunk = if let Some(chunk) = imported_chunk {
+            chunk
+        } else if let Some(chunk) = bedrock_chunk {
             chunk
         } else if let Some(chunk) = velors_chunk {
             chunk
@@ -4606,6 +4731,151 @@ mod worldgenerator_tests {
     }
 }
 
+/// Main-world Bedrock import at boot: when
+/// `worlds/<level-name>/` holds a converted native
+/// store, load it; when it holds a dropped Bedrock
+/// world (`level.dat` + `db/`) and no store, convert it
+/// in place first. Either way the imported world IS the
+/// main world — changing `level-name` to an imported or
+/// Bedrock folder therefore just works. Metadata
+/// applies where the operator did not explicitly
+/// override it in server.properties: seed (unless
+/// `level-seed` is set), gamemode/difficulty (unless
+/// those keys are present in the file). The imported
+/// generator always decides missing-chunk generation
+/// (normal = selected engine + imported seed, flat/void
+/// = flat/void), so `level-type` is aligned to it.
+/// Spawn/time apply in Game::new unless a saved velors
+/// level-state already exists. Conversion failure is a
+/// boot error: generating fresh terrain over a Bedrock
+/// world the operator dropped in would silently destroy
+/// the point of the import.
+fn prepare_imported_main(
+    config: &mut Config,
+) -> std::io::Result<
+    Option<Arc<crate::bedrock_import::ImportedWorldStore>>,
+> {
+    use crate::bedrock_import::{
+        import_source, is_bedrock_world_dir, ImportedWorldStore,
+    };
+    let dir = config.world_dir();
+    let mut store = ImportedWorldStore::open_native(&dir)
+        .map_err(|e| std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("imported main world in {} is \
+                     unreadable: {e}", dir.display())))?;
+    if store.is_none() && is_bedrock_world_dir(&dir) {
+        log_line(format!(
+            "[import] Bedrock world found in {} (level.dat \
+             + db/); converting it as the main world ...",
+            dir.display()));
+        let md = import_source(&dir, &dir).map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("converting the Bedrock main world \
+                         in {} failed: {e}; refusing to \
+                         generate over it — fix or remove \
+                         that folder, or point level-name \
+                         elsewhere", dir.display()))
+        })?;
+        log_line(format!(
+            "[import] main world converted: {:?}, {} chunks \
+             (overworld {}, nether {}, end {}), seed {}, \
+             generator {}, {} unknown / {} substituted blocks",
+            md.level_name, md.chunk_count,
+            md.dimension_chunk_counts[0],
+            md.dimension_chunk_counts[1],
+            md.dimension_chunk_counts[2], md.seed,
+            md.generator, md.unknown_blocks,
+            md.substituted_blocks));
+        store = ImportedWorldStore::open_native(&dir)
+            .map_err(|e| std::io::Error::new(
+                std::io::ErrorKind::InvalidInput, e))?;
+        if store.is_none() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("conversion of {} produced no native \
+                         store", dir.display())));
+        }
+    }
+    let Some(store) = store else {
+        return Ok(None);
+    };
+    let md = store.metadata().clone();
+    // Explicit server.properties keys win over metadata.
+    let explicit: std::collections::HashSet<String> =
+        std::fs::read_to_string(config.properties_path())
+            .map(|text| {
+                text.lines()
+                    .map(str::trim)
+                    .filter(|l| {
+                        !l.is_empty() && !l.starts_with('#')
+                    })
+                    .filter_map(|l| {
+                        l.split(['=', ':']).next()
+                            .map(|k| k.trim().to_ascii_lowercase())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+    if !config.seed_specified {
+        config.world_seed = md.seed;
+        // "random" stops resolve_world_seed re-rolling;
+        // seed.txt is aligned now so a stale persisted
+        // seed cannot win over the imported one either.
+        config.seed_source = "random".into();
+        let _ = std::fs::create_dir_all(&dir);
+        if let Err(e) = std::fs::write(
+            dir.join("seed.txt"), format!("{}\n", md.seed))
+        {
+            log_line(format!(
+                "[import] [!] cannot align seed.txt with the \
+                 imported seed: {e}"));
+        }
+    } else if config.world_seed != md.seed {
+        log_line(format!(
+            "[import] level-seed={} explicitly overrides the \
+             imported seed {} for newly generated chunks; \
+             imported chunks are unchanged",
+            config.world_seed, md.seed));
+    }
+    if !explicit.contains("gamemode") {
+        if let Some(g) = md.gamemode.filter(|g| (0..=3).contains(g)) {
+            config.gamemode = g;
+        }
+    }
+    if !explicit.contains("difficulty") {
+        if let Some(d) =
+            md.difficulty.filter(|d| (0..=3).contains(d))
+        {
+            config.difficulty = d;
+        }
+    }
+    let world_type =
+        crate::multiworld::imported_world_type(&md.generator);
+    let aligned = match world_type {
+        "flat" => "flat",
+        "void" => "void",
+        _ => "vanilla",
+    };
+    if config.world_type != aligned {
+        log_line(format!(
+            "[import] imported generator {:?}: missing \
+             chunks generate as {aligned} (level-type \
+             aligned from {:?})",
+            md.generator, config.world_type));
+        config.world_type = aligned.to_string();
+    }
+    log_line(format!(
+        "[import] main world is imported Bedrock world \
+         {:?}: {} chunks, seed {}, spawn ({:.1}, {:.1}, \
+         {:.1}), gamemode {}, difficulty {}",
+        md.level_name, md.chunk_count, config.world_seed,
+        md.spawn[0], md.spawn[1], md.spawn[2],
+        config.gamemode, config.difficulty));
+    Ok(Some(store))
+}
+
 pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
     // Fail closed on online-mode=true before any hook,
     // lock, layout write or socket: Xbox authentication
@@ -4665,6 +4935,25 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
     } else {
         None
     };
+    // Staged main-world import (/mw import-main confirm):
+    // swap it in now, backing the old main folder up,
+    // before seed/layout/save handling can touch either.
+    match crate::multiworld::apply_pending_main_import(
+        &config.data_dir, &config.level_name,
+        &config.world_dir())
+    {
+        Ok(Some(msg)) => log_line(format!("[import] {msg}")),
+        Ok(None) => {}
+        Err(e) => {
+            log_line(format!("[import] [!] {e}"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput, e));
+        }
+    }
+    // Imported/Bedrock main folder: convert if needed and
+    // apply metadata before the seed resolves, so the
+    // imported seed/spawn/settings are the world's.
+    let imported_main = prepare_imported_main(&mut config)?;
     // Refuse a Velors native (Java) world folder before the seed,
     // layout or snapshot writes below can mix Bedrock files into
     // it; the copied world_storage module owns that decision.
@@ -4724,6 +5013,35 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
                 config.data_dir.display());
             log_line(format!("[layout] [!] {error}"));
             return Err(std::io::Error::new(e.kind(), error));
+        }
+    }
+    // imports/ drop folder for .mcworld/.zip world
+    // imports (/mw import, /mw import-main), with a
+    // README so the route is discoverable from the
+    // folder itself. Best-effort: a read-only data dir
+    // already failed ensure_layout above.
+    {
+        let imports = config.data_dir.join("imports");
+        if std::fs::create_dir_all(&imports).is_ok() {
+            let readme = imports.join("README.txt");
+            if !readme.exists() {
+                let _ = std::fs::write(&readme,
+                    "Import Bedrock worlds into velors\n\
+                     =================================\n\n\
+                     Put a .mcworld or .zip world file in \
+                     this folder, then in game or console:\n\
+                     \x20 /mw import <name> [file.mcworld]\
+                     \n\x20 /mw tp <name>\n\n\
+                     Or drop an unzipped Bedrock world folder \
+                     (level.dat + db/) into worlds/<name>/ \
+                     and restart: it is discovered \
+                     automatically.\n\n\
+                     To replace the MAIN world: /mw \
+                     import-main <file.mcworld>, confirm, \
+                     then restart. The old main folder is \
+                     backed up to worlds/<main>.backup-\
+                     <timestamp> at boot.\n");
+            }
         }
     }
     crate::console::configure(&config);
@@ -4989,6 +5307,9 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
     let world = Arc::new(World::from_config(&config, chunk_pool));
     world.set_worldgenerator(selected_generator);
     world.set_strict_engines(true);
+    if let Some(store) = imported_main {
+        world.set_imported(store);
+    }
     let shared = Arc::new(Shared {
         raknet: RakNetServer::from_config(&config, guid),
         config: RwLock::new(config),
@@ -8935,6 +9256,17 @@ impl Game {
                 init_time_of_day, init_total_ticks,
                 init_weather, init_difficulty));
         }
+        // Imported main: level.dat time applies on a
+        // fresh velors state (a saved level-state above
+        // already won when present).
+        if fresh_world_state {
+            if let Some(t) = world.imported_metadata()
+                .and_then(|md| md.time)
+            {
+                init_time_of_day = t.rem_euclid(24000);
+                init_total_ticks = t.max(0) as u64;
+            }
+        }
         // Bonus chest (config `bonus-chest`, default off):
         // world-creation stamp ONCE for a fresh world only
         // (no loaded level state, no block edits, no prior
@@ -9412,7 +9744,11 @@ impl Game {
             MainWorldInfo {
                 name: cfg.level_name.clone(),
                 seed: cfg.world_seed,
-                generator: if cfg.gen_options().flat {
+                generator: if world.imported_metadata()
+                    .is_some()
+                {
+                    MwGenerator::Imported
+                } else if cfg.gen_options().flat {
                     MwGenerator::Flat
                 } else if cfg.gen_options().void {
                     MwGenerator::Void
@@ -9425,6 +9761,7 @@ impl Game {
                 spawn: [world_spawn.0 as f64,
                         world_spawn.1 as f64,
                         world_spawn.2 as f64],
+                imported: world.imported_metadata(),
             },
             world.clone(),
             None,
@@ -11851,7 +12188,9 @@ impl Game {
                             }
                         }
                     } else {
-                        self.broadcast(pkt, None, None);
+                        for pl in self.players.values() {
+                            pl.send_packet(pkt.clone());
+                        }
                     }
                 }
                 "worlds.teleport" => {
@@ -11887,6 +12226,38 @@ impl Game {
                         .and_then(|w| w.as_str())
                         .unwrap_or("").to_string();
                     self.force_unload_world(&name);
+                }
+                "worlds.import_done" => {
+                    let message = action.get("message")
+                        .and_then(|w| w.as_str())
+                        .unwrap_or("").to_string();
+                    if !message.is_empty() {
+                        log_line(format!("[multiworld] {message}"));
+                        let pkt = text_packet(
+                            &format!("[MultiWorld] {message}"),
+                            None);
+                        self.broadcast(pkt, None, None);
+                    }
+                    // Autoload worlds load as soon as their
+                    // background conversion lands.
+                    if action.get("autoload")
+                        .and_then(|v| v.as_bool()).unwrap_or(false)
+                    {
+                        let name = action.get("world")
+                            .and_then(|w| w.as_str())
+                            .unwrap_or("").to_string();
+                        if !name.is_empty() {
+                            let loaded = self.multiworld.lock()
+                                .unwrap().load(&name);
+                            match loaded {
+                                Ok(_) => self
+                                    .fire_multiworld_load_event(
+                                        &name, "autoload"),
+                                Err(e) => log_line(format!(
+                                    "[multiworld] autoload {name:?} after import failed: {e}")),
+                            }
+                        }
+                    }
                 }
                 "worlds.refresh_players" => {
                     let name = action.get("name")
