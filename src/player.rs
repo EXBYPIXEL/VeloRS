@@ -442,6 +442,11 @@ pub struct Player {
     /// no native gameplay packets are broadcast to it).
     pub translated_spawn_sent: bool,
     pub dimension: i32,
+    /// Multiworld: name of the world this player is in
+    /// (main world's level-name by default; set on join
+    /// and by cross-world teleport in server.rs). Chunk
+    /// streaming and block read/write route by it.
+    pub world: String,
     pub dimension_positions: HashMap<i32, Vec3>,
     pub portal_ticks: i32,
     pub portal_cooldown: i32,
@@ -822,6 +827,7 @@ impl Player {
             adapter: None,
             translated_spawn_sent: false,
             dimension: 0,
+            world: String::new(),
             dimension_positions: HashMap::new(),
             portal_ticks: 0,
             portal_cooldown: 0,

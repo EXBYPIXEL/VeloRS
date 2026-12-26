@@ -247,6 +247,7 @@ pub mod live48;
 pub mod mob_ai;
 pub mod mob_hostile;
 pub mod mob_passive;
+pub mod multiworld;
 pub mod multiprotocol;
 pub mod packets;
 pub mod perf;
