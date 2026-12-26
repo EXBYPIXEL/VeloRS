@@ -845,6 +845,30 @@ dispatch.
   - `bossbar.show(id?, player?, title, health 0..1 or 0..100,
     color, overlay)`, `bossbar.update`, `bossbar.hide(id)`,
     `bossbar.get()`
+- Multiworld (`world.read` for list/get/info,
+  `world.write` for the rest; synchronous registry
+  answers, teleport/force-unload queue for the server):
+  `worlds.list`, `worlds.get(name)`, `worlds.info(name)`,
+  `worlds.create{name,seed?,generator?,gamemode?,
+  difficulty?,pvp?,autoload?}`, `worlds.load{name}`,
+  `worlds.unload{name,force?}`, `worlds.delete{name}`,
+  `worlds.clone{from,to}`, `worlds.set{name,key,value}`,
+  `worlds.teleport{player,world,x?,y?,z?}`.
+  Imported Bedrock worlds report `generator:"imported"`
+  plus an `imported` metadata object (seed, spawn,
+  chunk counts, unknown/substituted blocks).
+  `worlds.import{name,source?}` converts a `.mcworld`/
+  `.zip` file or Bedrock world folder named by bare
+  filename under `worlds/` or `imports/` only (no
+  absolute/traversal sources) into an extra world;
+  a folder dropped into `worlds/<name>/` with
+  `level.dat` + `db/` is auto-discovered at boot.
+  `worlds.import_main{source,confirm?}` stages a
+  main-world replacement: without `confirm:true` it only
+  returns the warning; with it, conversion stages
+  beside the live main folder and the swap — old main
+  backed up to `worlds/<main>.backup-<timestamp>` —
+  happens at next boot (`restart_required:true`).
 - `player.has_permission(player, node)`,
   `permissions.grant` / `permissions.revoke` (persisted to
   `plugins/permissions.json`)

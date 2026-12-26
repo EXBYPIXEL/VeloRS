@@ -24,6 +24,26 @@
 //!   `worlds/<name>/block-edits.txt`, the same KV format
 //!   the main world uses, written on unload and on every
 //!   server snapshot save, restored on load.
+//! - Imported Bedrock worlds (`generator: "imported"`):
+//!   a folder dropped into `worlds/<name>/` containing a
+//!   Bedrock `level.dat` + `db/` (or an already-converted
+//!   native store) is auto-discovered and registered at
+//!   boot, unloaded; first load converts it in place via
+//!   `bedrock_import` and attaches the lazy native store
+//!   to its `World`, so imported chunks are authoritative
+//!   and only missing chunks generate (selected engine
+//!   for a normal imported world, flat/void for those
+//!   generators). `.mcworld`/`.zip` files in `worlds/` or
+//!   `imports/` are imported by name (`worlds.import` /
+//!   `/mw import <name> [source]`); sources resolve only
+//!   as a bare name under those two roots. The main world
+//!   can be replaced the same way (`worlds.import_main` /
+//!   `/mw import-main`): conversion stages beside the
+//!   live main folder and the swap + backup of the old
+//!   main happen at next boot, never under a running
+//!   server. Seed/spawn/gamemode/difficulty come from the
+//!   imported metadata (gamemode/difficulty only fill
+//!   unset per-world values, so `/mw set` still wins).
 //! - What is NOT per-world (honest limits, server.rs owns
 //!   the routing): entities/mobs, containers/block
 //!   entities, block-tick/redstone/light engines and
@@ -32,12 +52,17 @@
 //!   read/write, player physics/survival and block-update
 //!   broadcasts are routed by the player's world.
 
+use crate::bedrock_import::{
+    import_source, is_bedrock_world_dir, read_metadata_file,
+    ImportedMetadata, ImportedWorldStore,
+};
 use crate::config::persistence;
 use crate::config::Config;
 use crate::server::World;
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 
 /// Terrain generator of an extra world. `Normal`/`Flat`/
@@ -50,6 +75,10 @@ pub enum Generator {
     Void,
     Nether,
     End,
+    /// A converted Bedrock world: imported chunks are
+    /// authoritative, missing chunks follow the imported
+    /// metadata's own generator (normal/flat/void).
+    Imported,
 }
 
 impl Generator {
@@ -60,6 +89,7 @@ impl Generator {
             "void" | "empty" => Some(Self::Void),
             "nether" => Some(Self::Nether),
             "end" | "the_end" => Some(Self::End),
+            "imported" | "bedrock" => Some(Self::Imported),
             _ => None,
         }
     }
@@ -71,6 +101,7 @@ impl Generator {
             Self::Void => "void",
             Self::Nether => "nether",
             Self::End => "end",
+            Self::Imported => "imported",
         }
     }
 
@@ -127,11 +158,37 @@ pub struct MainWorldInfo {
     pub difficulty: i32,
     pub pvp: bool,
     pub spawn: [f64; 3],
+    /// Imported-main metadata when the main world is a
+    /// converted Bedrock world (server.rs boot), for
+    /// `worlds.list`/`get` reporting.
+    pub imported: Option<ImportedMetadata>,
+}
+
+enum PendingKind {
+    World {
+        name: String,
+        source: String,
+        autoload: bool,
+        pvp: Option<bool>,
+        previous: Option<(WorldSettings, Option<ImportedMetadata>)>,
+    },
+    Convert { name: String },
+    Main { source: String },
+}
+
+struct PendingImport {
+    kind: PendingKind,
+    rx: Receiver<Result<ImportedMetadata, String>>,
 }
 
 struct Entry {
     settings: WorldSettings,
     loaded: Option<Arc<World>>,
+    /// Imported metadata once known (discovery with a
+    /// native store, import, or first load conversion);
+    /// `None` for non-imported worlds and for a dropped
+    /// Bedrock folder not converted yet.
+    imported_metadata: Option<ImportedMetadata>,
 }
 
 /// The multiworld registry. Owned by `Game` (tick thread);
@@ -151,6 +208,13 @@ pub struct Multiworld {
     base_config: Config,
     chunk_pool: Option<Arc<rayon::ThreadPool>>,
     entries: BTreeMap<String, Entry>,
+    /// Background Bedrock conversions. Importing a real
+    /// map is seconds-to-minutes of LevelDB work; it must
+    /// never run on the tick thread / inside a plugin
+    /// handler deadline. Completions are applied by
+    /// `poll_pending_imports` from the tick drain.
+    pending_imports: Vec<PendingImport>,
+    completed_actions: Vec<Json>,
 }
 
 /// A world name must be one safe path component and a
@@ -206,9 +270,127 @@ impl Multiworld {
             base_config,
             chunk_pool,
             entries: BTreeMap::new(),
+            pending_imports: Vec::new(),
+            completed_actions: Vec::new(),
         };
         mw.load_registry_file();
+        mw.discover_imported_folders();
         mw
+    }
+
+    /// `data_dir/imports/` — drop `.mcworld`/`.zip`
+    /// files (or Bedrock world folders) here for
+    /// `worlds.import` / `/mw import`.
+    pub fn imports_dir(&self) -> PathBuf {
+        self.worlds_dir.parent()
+            .map(|d| d.join("imports"))
+            .unwrap_or_else(|| PathBuf::from("imports"))
+    }
+
+    /// Boot discovery: register every `worlds/<name>/`
+    /// folder that holds a Bedrock world (`level.dat` +
+    /// `db/`) or an already-converted native store and
+    /// is not the main world / already registered.
+    /// Registration only — no conversion, no `World`
+    /// built; first load converts if needed. Settings
+    /// come from the native metadata when present, else
+    /// placeholders the first load replaces from the
+    /// converted metadata. Also backfills metadata for
+    /// registered imported worlds after a restart.
+    fn discover_imported_folders(&mut self) {
+        for entry in self.entries.values_mut() {
+            if entry.settings.generator == Generator::Imported
+                && entry.imported_metadata.is_none()
+            {
+                let dir = self.worlds_dir
+                    .join(&entry.settings.name);
+                if let Ok(Some(md)) = read_metadata_file(&dir) {
+                    entry.imported_metadata = Some(md);
+                }
+            }
+        }
+        let Ok(read) = std::fs::read_dir(&self.worlds_dir)
+        else {
+            return;
+        };
+        let mut added = Vec::new();
+        for item in read.flatten() {
+            let dir = item.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let Some(name) = item.file_name().to_str()
+                .map(str::to_string)
+            else {
+                continue;
+            };
+            if validate_name(&name).is_err()
+                || name == self.main.name
+                || self.entries.keys().any(|k| {
+                    k.eq_ignore_ascii_case(&name)
+                })
+            {
+                continue;
+            }
+            let metadata = read_metadata_file(&dir)
+                .ok().flatten();
+            let bedrock = is_bedrock_world_dir(&dir);
+            if metadata.is_none() && !bedrock {
+                continue;
+            }
+            let settings = match &metadata {
+                Some(md) => settings_from_metadata(
+                    &name, md, false),
+                None => WorldSettings {
+                    name: name.clone(),
+                    seed: 0,
+                    generator: Generator::Imported,
+                    gamemode: None,
+                    difficulty: None,
+                    pvp: None,
+                    spawn: None,
+                    autoload: false,
+                },
+            };
+            crate::log_line(format!(
+                "[multiworld] discovered imported world                  {name:?} in worlds/{name} ({}); registered                  unloaded — /mw load {name} or teleport to                  use it{}",
+                if metadata.is_some() {
+                    "native store"
+                } else {
+                    "Bedrock folder"
+                },
+                if metadata.is_some() {
+                    ""
+                } else {
+                    " (converted on first load)"
+                }));
+            self.entries.insert(name.clone(), Entry {
+                settings,
+                loaded: None,
+                imported_metadata: metadata,
+            });
+            added.push(name);
+        }
+        // Convert dropped Bedrock folders in the
+        // background at boot so first teleport does not
+        // freeze the tick thread.
+        let convert: Vec<String> = self.entries.values()
+            .filter(|e| e.settings.generator == Generator::Imported
+                && e.imported_metadata.is_none()
+                && is_bedrock_world_dir(
+                    &self.worlds_dir.join(&e.settings.name)))
+            .map(|e| e.settings.name.clone()).collect();
+        for name in convert {
+            let dir = self.world_dir(&name);
+            self.spawn_import(
+                PendingKind::Convert { name }, dir.clone(), dir);
+        }
+        if !added.is_empty() {
+            if let Err(e) = self.persist() {
+                crate::log_line(format!(
+                    "[multiworld] [!] persisting discovered                      imported worlds failed: {e}"));
+            }
+        }
     }
 
     fn registry_path(&self) -> PathBuf {
@@ -220,6 +402,195 @@ impl Multiworld {
         // entry, so this is exactly one component under
         // worlds/ and cannot escape it.
         self.worlds_dir.join(name)
+    }
+
+    fn is_importing(&self, name: &str) -> bool {
+        self.pending_imports.iter().any(|p| match &p.kind {
+            PendingKind::World { name: n, .. } => n == name,
+            PendingKind::Convert { name: n } => n == name,
+            PendingKind::Main { .. } => false,
+        })
+    }
+
+    fn spawn_import(
+        &mut self, kind: PendingKind,
+        src: PathBuf, target: PathBuf,
+    ) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let main_marker = match &kind {
+            PendingKind::Main { source } => Some((
+                self.main.name.clone(), source.clone())),
+            _ => None,
+        };
+        std::thread::spawn(move || {
+            let result = (|| -> Result<ImportedMetadata, String> {
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| format!("io_error: {e}"))?;
+                }
+                std::fs::create_dir_all(&target)
+                    .map_err(|e| format!("io_error: {e}"))?;
+                let md = import_source(&src, &target)?;
+                if ImportedWorldStore::open_native(&target)?.is_none() {
+                    return Err(
+                        "io_error: import produced no native store"
+                            .into());
+                }
+                if let Some((main, source)) = main_marker {
+                    let marker = json!({
+                        "main": main, "source": source,
+                        "level_name": md.level_name,
+                        "seed": md.seed,
+                        "staged_unix": unix_now(),
+                    });
+                    std::fs::write(
+                        target.join(PENDING_MAIN_MARKER),
+                        serde_json::to_string_pretty(&marker)
+                            .unwrap_or_else(|_| "{}".into()))
+                        .map_err(|e| format!("io_error: {e}"))?;
+                }
+                Ok(md)
+            })();
+            let _ = tx.send(result);
+        });
+        self.pending_imports.push(PendingImport { kind, rx });
+    }
+
+    /// Apply finished background conversions (tick drain).
+    /// Returns queued actions for server.rs (broadcast /
+    /// autoload). Never blocks.
+    pub fn poll_pending_imports(&mut self) -> Vec<Json> {
+        let mut i = 0;
+        while i < self.pending_imports.len() {
+            match self.pending_imports[i].rx.try_recv() {
+                Err(TryRecvError::Empty) => { i += 1; }
+                Err(TryRecvError::Disconnected) => {
+                    let pending = self.pending_imports.remove(i);
+                    self.finish_import(pending.kind,
+                        Err("io_error: import worker died".into()));
+                }
+                Ok(result) => {
+                    let pending = self.pending_imports.remove(i);
+                    self.finish_import(pending.kind, result);
+                }
+            }
+        }
+        std::mem::take(&mut self.completed_actions)
+    }
+
+    fn finish_import(
+        &mut self, kind: PendingKind,
+        result: Result<ImportedMetadata, String>,
+    ) {
+        match kind {
+            PendingKind::World {
+                name, source, autoload, pvp, previous,
+            } => match result {
+                Ok(md) => {
+                    let mut settings = settings_from_metadata(
+                        &name, &md, autoload);
+                    settings.pvp = pvp;
+                    self.entries.insert(name.clone(), Entry {
+                        settings, loaded: None,
+                        imported_metadata: Some(md.clone()),
+                    });
+                    let _ = self.persist();
+                    crate::log_line(format!(
+                        "[multiworld] imported world {name:?} from {source}: {} chunks, seed {}, generator {}",
+                        md.chunk_count, md.seed, md.generator));
+                    self.completed_actions.push(json!({
+                        "action": "worlds.import_done",
+                        "world": name, "main": false,
+                        "autoload": autoload,
+                        "message": format!(
+                            "World {name} imported ({} chunks). /mw tp {name} to visit it.",
+                            md.chunk_count),
+                    }));
+                }
+                Err(e) => {
+                    match previous {
+                        Some((settings, imported_metadata)) => {
+                            self.entries.insert(name.clone(), Entry {
+                                settings, loaded: None,
+                                imported_metadata,
+                            });
+                        }
+                        None => { self.entries.remove(&name); }
+                    }
+                    let _ = self.persist();
+                    crate::log_line(format!(
+                        "[multiworld] [!] import of {name:?} from {source} failed: {e}"));
+                    self.completed_actions.push(json!({
+                        "action": "worlds.import_done",
+                        "world": name, "main": false,
+                        "message": format!(
+                            "Import of world {name} failed: {e}"),
+                    }));
+                }
+            },
+            PendingKind::Convert { name } => match result {
+                Ok(md) => {
+                    let mut autoload = false;
+                    if let Some(entry) = self.entries.get_mut(&name) {
+                        autoload = entry.settings.autoload;
+                        let pvp = entry.settings.pvp;
+                        let mut settings = settings_from_metadata(
+                            &name, &md, autoload);
+                        settings.pvp = pvp;
+                        entry.settings = settings;
+                        entry.imported_metadata = Some(md.clone());
+                    }
+                    let _ = self.persist();
+                    crate::log_line(format!(
+                        "[multiworld] imported {name:?}: {} chunks, seed {}, generator {}",
+                        md.chunk_count, md.seed, md.generator));
+                    self.completed_actions.push(json!({
+                        "action": "worlds.import_done",
+                        "world": name, "main": false,
+                        "autoload": autoload,
+                        "message": format!(
+                            "World {name} imported ({} chunks). /mw tp {name} to visit it.",
+                            md.chunk_count),
+                    }));
+                }
+                Err(e) => {
+                    crate::log_line(format!(
+                        "[multiworld] [!] converting worlds/{name} failed: {e}"));
+                    self.completed_actions.push(json!({
+                        "action": "worlds.import_done",
+                        "world": name, "main": false,
+                        "message": format!(
+                            "Import of world {name} failed: {e}"),
+                    }));
+                }
+            },
+            PendingKind::Main { source } => match result {
+                Ok(md) => {
+                    crate::log_line(format!(
+                        "[multiworld] main import staged from {source} ({} chunks, seed {}); restart to swap it in",
+                        md.chunk_count, md.seed));
+                    self.completed_actions.push(json!({
+                        "action": "worlds.import_done",
+                        "world": self.main.name, "main": true,
+                        "message": format!(
+                            "Main world import staged from {source} ({} chunks). RESTART the server to use it; the old main will be backed up at boot.",
+                            md.chunk_count),
+                    }));
+                }
+                Err(e) => {
+                    let pending = self.worlds_dir.join(PENDING_MAIN_DIR);
+                    let _ = std::fs::remove_dir_all(&pending);
+                    crate::log_line(format!(
+                        "[multiworld] [!] main import from {source} failed: {e}"));
+                    self.completed_actions.push(json!({
+                        "action": "worlds.import_done",
+                        "world": self.main.name, "main": true,
+                        "message": format!(
+                            "Main world import failed: {e}"),
+                    }));
+                }
+            },
+        }
     }
 
     fn load_registry_file(&mut self) {
@@ -256,7 +627,7 @@ impl Multiworld {
                     }
                     self.entries.insert(
                         settings.name.clone(),
-                        Entry { settings, loaded: None });
+                        Entry { settings, loaded: None, imported_metadata: None });
                 }
                 Err(e) => crate::log_line(format!(
                     "[multiworld] [!] skipping bad world entry \
@@ -369,7 +740,7 @@ impl Multiworld {
         settings.name = out.name.clone();
         self.entries.insert(
             settings.name.clone(),
-            Entry { settings, loaded: None });
+            Entry { settings, loaded: None, imported_metadata: None });
         if let Err(e) = self.persist() {
             self.entries.remove(&out.name);
             return Err(e);
@@ -390,18 +761,60 @@ impl Multiworld {
                 "invalid_argument: {name:?} is the main world \
                  and is always loaded"));
         }
+        if self.is_importing(name) {
+            return Err(format!(
+                "invalid_argument: world {name:?} is still importing; try again when the import finishes"));
+        }
         let Some(entry) = self.entries.get(name) else {
             return Err(format!("not_found: world {name:?}"));
         };
         if let Some(world) = &entry.loaded {
             return Ok(world.clone());
         }
-        let settings = entry.settings.clone();
+        let mut settings = entry.settings.clone();
+        // Imported world: open the native store, or
+        // convert the dropped Bedrock folder in place
+        // first (command/boot-time work, never per chunk;
+        // chunk reads stay lazy through the store).
+        // Metadata is authoritative for seed/spawn;
+        // gamemode/difficulty only fill unset values so
+        // an explicit /mw set survives reloads.
+        let mut imported_store = None;
+        let mut settings_synced = false;
+        if settings.generator == Generator::Imported {
+            let store = self.ensure_imported_store(name)?;
+            let md = store.metadata().clone();
+            if settings.seed != md.seed
+                || settings.spawn != Some(md.spawn)
+            {
+                settings.seed = md.seed;
+                settings.spawn = Some(md.spawn);
+                settings_synced = true;
+            }
+            if settings.gamemode.is_none() {
+                settings.gamemode = md.gamemode;
+                settings_synced = true;
+            }
+            if settings.difficulty.is_none() {
+                settings.difficulty = md.difficulty;
+                settings_synced = true;
+            }
+            if let Some(entry) = self.entries.get_mut(name) {
+                entry.settings = settings.clone();
+                entry.imported_metadata = Some(md);
+            }
+            imported_store = Some(store);
+        }
         let mut config = self.base_config.clone();
         config.level_name = settings.name.clone();
         config.world_seed = settings.seed;
-        config.world_type =
-            settings.generator.world_type().to_string();
+        config.world_type = match &imported_store {
+            // Missing chunks follow the imported world's
+            // own generator, not the server level-type.
+            Some(store) => imported_world_type(
+                &store.metadata().generator).to_string(),
+            None => settings.generator.world_type().to_string(),
+        };
         // A nether/end world must generate its live
         // dimension even if the main world disabled it.
         config.nether_enabled = true;
@@ -413,6 +826,12 @@ impl Multiworld {
         // different generator than the operator selected.
         world.set_worldgenerator(self.main_world.worldgenerator());
         world.set_strict_engines(self.main_world.strict_engines());
+        if let Some(store) = imported_store {
+            // Imported chunks authoritative from here on:
+            // World::chunk checks the store before any
+            // engine generation (server.rs seam).
+            world.set_imported(store);
+        }
         // Restore persisted block edits (same KV format as
         // the main world's block-edits.txt).
         let edits_path =
@@ -476,7 +895,7 @@ impl Multiworld {
             }
             entry.loaded = Some(world.clone());
         }
-        if spawn_filled {
+        if spawn_filled || settings_synced {
             let _ = self.persist();
         }
         crate::log_line(format!(
@@ -521,6 +940,10 @@ impl Multiworld {
                  cannot be deleted"));
         }
         validate_name(name)?;
+        if self.is_importing(name) {
+            return Err(format!(
+                "invalid_argument: world {name:?} is still importing"));
+        }
         if self.entries.remove(name).is_none() {
             return Err(format!("not_found: world {name:?}"));
         }
@@ -551,6 +974,10 @@ impl Multiworld {
         to: &str,
     ) -> Result<WorldSettings, String> {
         validate_name(to)?;
+        if self.is_importing(from) || self.is_importing(to) {
+            return Err(
+                "invalid_argument: world is still importing".into());
+        }
         let mut settings = if self.is_main(from) {
             WorldSettings {
                 name: to.to_string(),
@@ -572,7 +999,33 @@ impl Multiworld {
             s
         };
         settings.name = to.to_string();
+        let imported = settings.generator == Generator::Imported;
         let created = self.create(settings)?;
+        if imported {
+            // Clone copies the native store: the whole
+            // source folder (converted store + any dropped
+            // Bedrock source still beside it), minus the
+            // block-edits files the edit copy below owns.
+            // Terrain is NOT seed-regenerated for imported
+            // worlds, so this copy is the clone.
+            let src_dir = if self.is_main(from) {
+                self.world_dir(&self.main.name.clone())
+            } else {
+                self.world_dir(from)
+            };
+            let dst_dir = self.world_dir(to);
+            if let Err(e) = copy_dir_recursive(
+                &src_dir, &dst_dir)
+            {
+                let _ = self.delete(to);
+                return Err(e);
+            }
+            if let Ok(Some(md)) = read_metadata_file(&dst_dir) {
+                if let Some(entry) = self.entries.get_mut(to) {
+                    entry.imported_metadata = Some(md);
+                }
+            }
+        }
         // Copy edits: live snapshot when the source is
         // loaded (or main), else its edits file verbatim.
         let target_edits =
@@ -703,6 +1156,263 @@ impl Multiworld {
         Ok(out)
     }
 
+
+    /// Open the native imported store for `name`,
+    /// converting a dropped Bedrock folder in place
+    /// first when no store exists yet. Conversion is
+    /// load/command/boot work; chunk reads afterwards
+    /// are lazy per chunk through the store.
+    fn ensure_imported_store(
+        &self,
+        name: &str,
+    ) -> Result<Arc<ImportedWorldStore>, String> {
+        let dir = self.world_dir(name);
+        if let Some(store) = ImportedWorldStore::open_native(&dir)? {
+            return Ok(store);
+        }
+        if is_bedrock_world_dir(&dir) {
+            // Conversion is background work (see
+            // pending_imports); load() refuses while it
+            // runs instead of freezing the tick thread.
+            return Err(format!(
+                "invalid_argument: world {name:?} is still importing; try again when the import finishes"));
+        }
+        Err(format!(
+            "not_found: world {name:?} is registered as \
+             imported but worlds/{name}/ holds neither a \
+             converted store nor a Bedrock level.dat + db/; \
+             drop the world folder there or run /mw import \
+             {name} <source> with a .mcworld/.zip from \
+             imports/"))
+    }
+
+    /// Sources an operator can import right now, as
+    /// `worlds/<file>` / `imports/<file>` spellings:
+    /// `.mcworld`/`.zip` files and Bedrock world folders
+    /// in either root. Used in import error messages so
+    /// `/mw import` is discoverable without shell access.
+    pub fn discoverable_sources(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (label, root) in [
+            ("worlds", self.worlds_dir.clone()),
+            ("imports", self.imports_dir()),
+        ] {
+            let Ok(read) = std::fs::read_dir(&root) else {
+                continue;
+            };
+            for item in read.flatten() {
+                let path = item.path();
+                let Some(name) = item.file_name().to_str()
+                    .map(str::to_string)
+                else {
+                    continue;
+                };
+                let importable = if path.is_dir() {
+                    is_bedrock_world_dir(&path)
+                        || matches!(read_metadata_file(&path),
+                                    Ok(Some(_)))
+                } else {
+                    has_import_extension(&path)
+                };
+                if importable {
+                    out.push(format!("{label}/{name}"));
+                }
+            }
+        }
+        out.sort();
+        out.truncate(50);
+        out
+    }
+
+    /// `worlds.import`: convert a Bedrock source into a
+    /// new (or re-import an unloaded imported) extra
+    /// world. `source` is a bare file/folder name under
+    /// `worlds/` or `imports/` (optionally prefixed
+    /// `worlds/`/`imports/`); absent, it is guessed from
+    /// the world name in both roots. Absolute paths and
+    /// traversal never resolve. The world registers
+    /// unloaded; load/teleport/autoload uses it. The
+    /// source file/folder is left untouched, except a
+    /// folder already at `worlds/<name>/`, which converts
+    /// in place (that folder IS the world folder).
+    pub fn import_world(
+        &mut self,
+        name: &str,
+        source: Option<&str>,
+    ) -> Result<Json, String> {
+        validate_name(name)?;
+        if self.is_main(name) {
+            return Err(format!(
+                "invalid_argument: {name:?} is the main \
+                 world; use worlds.import_main / /mw \
+                 import-main to replace the main world"));
+        }
+        let existing = self.entries.get(name).map(|e| (
+            e.settings.clone(), e.loaded.is_some()));
+        let (autoload, pvp) = match &existing {
+            Some((s, loaded)) => {
+                if *loaded {
+                    return Err(format!(
+                        "invalid_argument: world {name:?} is \
+                         loaded; unload it before re-importing"));
+                }
+                if s.generator != Generator::Imported {
+                    return Err(format!(
+                        "already_exists: world {name:?} \
+                         already exists (generator {}); delete \
+                         it first or import under another name",
+                        s.generator.as_str()));
+                }
+                (s.autoload, s.pvp)
+            }
+            None => {
+                if self.entries.keys().any(|k| {
+                    k.eq_ignore_ascii_case(name)
+                }) {
+                    return Err(format!(
+                        "already_exists: world {name:?} \
+                         already exists"));
+                }
+                (false, None)
+            }
+        };
+        let src = resolve_import_source(
+            &self.worlds_dir, name, source)
+            .map_err(|e| format!(
+                "{e} (importable now: {})",
+                match self.discoverable_sources() {
+                    v if v.is_empty() => "none — put a \
+                        .mcworld/.zip in imports/ or a Bedrock \
+                        world folder in worlds/<name>/"
+                        .to_string(),
+                    v => v.join(", "),
+                }))?;
+        if src == self.world_dir(&self.main.name.clone()) {
+            return Err(
+                "invalid_argument: the main world folder \
+                 cannot be imported as an extra world"
+                    .into());
+        }
+        if self.is_importing(name) {
+            return Err(format!(
+                "invalid_argument: world {name:?} is already importing"));
+        }
+        let previous = self.entries.get(name).map(|e| (
+            e.settings.clone(), e.imported_metadata.clone()));
+        let spelling = source_spelling(&self.worlds_dir, &src);
+        let target = self.world_dir(name);
+        self.entries.insert(name.to_string(), Entry {
+            settings: WorldSettings {
+                name: name.to_string(), seed: 0,
+                generator: Generator::Imported,
+                gamemode: None, difficulty: None, pvp,
+                spawn: None, autoload,
+            },
+            loaded: None, imported_metadata: None,
+        });
+        let _ = self.persist();
+        self.spawn_import(PendingKind::World {
+            name: name.to_string(), source: spelling.clone(),
+            autoload, pvp, previous,
+        }, src, target);
+        crate::log_line(format!(
+            "[multiworld] importing world {name:?} from {spelling} in the background"));
+        let mut doc = self.world_json(name, 0)
+            .unwrap_or_else(|| json!({"name": name}));
+        doc["source"] = json!(spelling);
+        doc["queued"] = json!(true);
+        doc["importing"] = json!(true);
+        doc["message"] = json!(format!(
+            "Importing world {name} from {spelling} in the background; /mw list shows it when ready, then /mw tp {name}."));
+        Ok(doc)
+    }
+
+    /// `worlds.import_main`: replace the MAIN world with
+    /// an imported Bedrock world, safely. Without
+    /// `confirm` nothing is converted or touched — the
+    /// answer asks for confirmation. With it, the source
+    /// converts into `worlds/.velors-import-main-pending`
+    /// beside the live main folder; the swap (old main
+    /// renamed to `worlds/<main>.backup-<timestamp>`,
+    /// pending renamed into place) happens at next boot
+    /// in `apply_pending_main_import`, before any save
+    /// can write old-main state into the imported world.
+    /// A restart is therefore always required, and the
+    /// running server keeps serving the old main until
+    /// then.
+    pub fn stage_import_main(
+        &mut self,
+        source: &str,
+        confirm: bool,
+    ) -> Result<Json, String> {
+        let src = resolve_import_source(
+            &self.worlds_dir, &self.main.name.clone(),
+            Some(source))
+            .map_err(|e| format!(
+                "{e} (importable now: {})",
+                match self.discoverable_sources() {
+                    v if v.is_empty() => "none — put a \
+                        .mcworld/.zip in imports/ or a Bedrock \
+                        world folder in worlds/".to_string(),
+                    v => v.join(", "),
+                }))?;
+        if src == self.world_dir(&self.main.name.clone()) {
+            return Err(
+                "invalid_argument: that is already the main \
+                 world folder; a Bedrock main folder is \
+                 converted automatically at boot".into());
+        }
+        let spelling = source_spelling(&self.worlds_dir, &src);
+        if !confirm {
+            return Ok(json!({
+                "needs_confirmation": true,
+                "main": self.main.name,
+                "source": spelling.clone(),
+                "warning": format!(
+                    "This replaces the main world {:?} with \
+                     the imported world from {spelling}. The \
+                     old main folder is backed up to \
+                     worlds/{}.backup-<timestamp> at next \
+                     boot and a restart is required; player \
+                     data (players/) is kept. Run again with \
+                     confirm to stage it.",
+                    self.main.name, self.main.name),
+            }));
+        }
+        if self.pending_imports.iter().any(|p| matches!(
+            p.kind, PendingKind::Main { .. }))
+        {
+            return Err(
+                "invalid_argument: a main world import is already running".into());
+        }
+        let pending = self.worlds_dir.join(PENDING_MAIN_DIR);
+        if pending.exists() {
+            if pending.parent() != Some(self.worlds_dir.as_path()) {
+                return Err("io_error: refusing to clear an unexpected staging path".into());
+            }
+            std::fs::remove_dir_all(&pending)
+                .map_err(|e| format!("io_error: {e}"))?;
+        }
+        self.spawn_import(PendingKind::Main {
+            source: spelling.clone(),
+        }, src, pending);
+        crate::log_line(format!(
+            "[multiworld] importing main world from {spelling} in the background"));
+        Ok(json!({
+            "queued": true,
+            "importing": true,
+            "staged": false,
+            "restart_required": true,
+            "main": self.main.name,
+            "source": spelling,
+            "backup": format!(
+                "worlds/{}.backup-<timestamp> (created at next boot)",
+                self.main.name),
+            "message": format!(
+                "Importing main world from {spelling} in the background. When the log/chat says it is staged, RESTART the server to use it; the old main folder is backed up at boot. Until then the current main world keeps running unchanged."),
+        }))
+    }
+
     /// Write one loaded world's block edits to its folder.
     pub fn save_edits(&self, name: &str) -> Result<(), String> {
         let Some(world) = self.loaded_world(name) else {
@@ -755,6 +1465,8 @@ impl Multiworld {
                 "autoload": true,
                 "players": players,
                 "main": true,
+                "imported": self.main.imported.as_ref()
+                    .map(metadata_json),
             }));
         }
         let entry = self.entries.get(name)?;
@@ -771,11 +1483,364 @@ impl Multiworld {
                 default_spawn(s.generator)
             }),
             "loaded": entry.loaded.is_some(),
+            "importing": self.is_importing(&s.name),
             "autoload": s.autoload,
             "players": players,
             "main": false,
+            "imported": entry.imported_metadata.as_ref()
+                .map(metadata_json),
         }))
     }
+}
+
+
+/// Staging folder for a confirmed main-world import,
+/// beside the live main folder under `worlds/`. The dot
+/// prefix keeps it out of world discovery (invalid world
+/// name) and out of every operator's way.
+pub const PENDING_MAIN_DIR: &str = ".velors-import-main-pending";
+const PENDING_MAIN_MARKER: &str = "import-main.json";
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Imported metadata as reported in `worlds.list`/`get`
+/// and the import answers.
+pub fn metadata_json(md: &ImportedMetadata) -> Json {
+    json!({
+        "level_name": md.level_name,
+        "seed": md.seed,
+        "spawn": md.spawn,
+        "gamemode": md.gamemode,
+        "difficulty": md.difficulty,
+        "generator": md.generator,
+        "time": md.time,
+        "chunk_count": md.chunk_count,
+        "dimension_chunk_counts": md.dimension_chunk_counts,
+        "unknown_blocks": md.unknown_blocks,
+        "substituted_blocks": md.substituted_blocks,
+    })
+}
+
+fn settings_from_metadata(
+    name: &str,
+    md: &ImportedMetadata,
+    autoload: bool,
+) -> WorldSettings {
+    WorldSettings {
+        name: name.to_string(),
+        seed: md.seed,
+        generator: Generator::Imported,
+        gamemode: md.gamemode.filter(|g| (0..=3).contains(g)),
+        difficulty: md.difficulty
+            .filter(|d| (0..=3).contains(d)),
+        pvp: None,
+        spawn: Some(md.spawn),
+        autoload,
+    }
+}
+
+/// `Config.world_type` spelling for an imported world's
+/// own generator: flat/void stay flat/void for missing
+/// chunks, everything else generates normally with the
+/// selected engine and the imported seed.
+pub fn imported_world_type(generator: &str) -> &'static str {
+    let g = generator.trim().to_ascii_lowercase();
+    if g.contains("flat") {
+        "flat"
+    } else if g.contains("void") || g.contains("empty") {
+        "void"
+    } else {
+        "vanilla"
+    }
+}
+
+fn has_import_extension(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str())
+        .map(|e| {
+            e.eq_ignore_ascii_case("mcworld")
+                || e.eq_ignore_ascii_case("zip")
+        })
+        .unwrap_or(false)
+}
+
+/// One candidate import source is usable when it is a
+/// `.mcworld`/`.zip` file or a folder holding a Bedrock
+/// world / converted native store, and its canonical
+/// parent is exactly the root it was found under (a
+/// symlink escaping `worlds/`/`imports/` never counts).
+fn usable_import_source(candidate: &Path, root: &Path) -> bool {
+    let (Ok(canon), Ok(root_canon)) = (
+        candidate.canonicalize(), root.canonicalize())
+    else {
+        return false;
+    };
+    if canon.parent() != Some(root_canon.as_path()) {
+        return false;
+    }
+    if canon.is_dir() {
+        is_bedrock_world_dir(&canon)
+            || matches!(read_metadata_file(&canon), Ok(Some(_)))
+    } else {
+        has_import_extension(&canon)
+    }
+}
+
+/// Resolve an import source safely. `source` is a bare
+/// file/folder name, optionally prefixed `worlds/` or
+/// `imports/`; absent, candidates derive from the world
+/// name in both roots. Absolute paths, `..`, nested
+/// paths and backslashes are refused outright — plugins
+/// and commands can only ever name something the
+/// operator already placed under `worlds/` or
+/// `imports/`.
+pub fn resolve_import_source(
+    worlds_dir: &Path,
+    name: &str,
+    source: Option<&str>,
+) -> Result<PathBuf, String> {
+    let imports_dir = worlds_dir.parent()
+        .map(|d| d.join("imports"))
+        .unwrap_or_else(|| PathBuf::from("imports"));
+    // The imports root exists from first import attempt
+    // on, so "put the file in imports/" is actionable.
+    let _ = std::fs::create_dir_all(&imports_dir);
+    let roots: [(&str, &Path); 2] = [
+        ("worlds", worlds_dir),
+        ("imports", &imports_dir),
+    ];
+    let mut candidates: Vec<(PathBuf, PathBuf)> = Vec::new();
+    match source.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            if raw.contains('\\')
+                || Path::new(raw).is_absolute()
+            {
+                return Err(format!(
+                    "invalid_argument: import source {raw:?} \
+                     must be a bare file/folder name under \
+                     worlds/ or imports/"));
+            }
+            let parts: Vec<&str> = raw.split('/').collect();
+            let (only_root, file) = match parts.as_slice() {
+                [file] => (None, *file),
+                [root, file]
+                    if *root == "worlds" || *root == "imports" =>
+                {
+                    (Some(*root), *file)
+                }
+                _ => return Err(format!(
+                    "invalid_argument: import source {raw:?} \
+                     must be a bare file/folder name under \
+                     worlds/ or imports/ (no nested paths, \
+                     no ..)")),
+            };
+            if file.is_empty() || file == "." || file == ".."
+                || file.contains('\0')
+            {
+                return Err(format!(
+                    "invalid_argument: import source {raw:?} \
+                     is not a plain file/folder name"));
+            }
+            for (label, root) in &roots {
+                if only_root.is_none()
+                    || only_root == Some(*label)
+                {
+                    candidates.push((
+                        root.join(file), root.to_path_buf()));
+                }
+            }
+        }
+        None => {
+            // Dropped folder first, then archives by name.
+            candidates.push((
+                worlds_dir.join(name), worlds_dir.to_path_buf()));
+            for ext in ["mcworld", "zip"] {
+                candidates.push((
+                    imports_dir.join(format!("{name}.{ext}")),
+                    imports_dir.clone()));
+                candidates.push((
+                    worlds_dir.join(format!("{name}.{ext}")),
+                    worlds_dir.to_path_buf()));
+            }
+            candidates.push((
+                imports_dir.join(name), imports_dir.clone()));
+        }
+    }
+    for (candidate, root) in &candidates {
+        if usable_import_source(candidate, root) {
+            // Canonical path: conversion reads exactly the
+            // file that passed the parent check.
+            return Ok(candidate.canonicalize()
+                .unwrap_or_else(|_| candidate.clone()));
+        }
+    }
+    Err(format!(
+        "not_found: no importable source {} under worlds/ \
+         or imports/",
+        match source {
+            Some(s) => format!("{s:?}"),
+            None => format!("for world {name:?}"),
+        }))
+}
+
+/// `worlds/<file>` / `imports/<file>` spelling of a
+/// resolved source, for answers/logs (never an absolute
+/// host path to a plugin).
+fn source_spelling(worlds_dir: &Path, src: &Path) -> String {
+    let file = src.file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let imports_dir = worlds_dir.parent()
+        .map(|d| d.join("imports"));
+    let root = if src.parent()
+        .map(|p| p == worlds_dir).unwrap_or(false)
+        || src.canonicalize().ok().and_then(|c| {
+            c.parent().map(|p| p.to_path_buf())
+        }) == worlds_dir.canonicalize().ok()
+    {
+        "worlds"
+    } else if imports_dir.is_some() {
+        "imports"
+    } else {
+        "worlds"
+    };
+    format!("{root}/{file}")
+}
+
+/// Recursive folder copy for cloning an imported world
+/// (native store included). Block-edits files are
+/// skipped — the clone edit copy owns those — as is a
+/// main-import marker. Symlinks are refused rather than
+/// followed out of the world folder.
+fn copy_dir_recursive(
+    src: &Path,
+    dst: &Path,
+) -> Result<(), String> {
+    std::fs::create_dir_all(dst)
+        .map_err(|e| format!("io_error: {e}"))?;
+    let read = std::fs::read_dir(src)
+        .map_err(|e| format!("io_error: {e}"))?;
+    for item in read {
+        let item = item.map_err(|e| format!("io_error: {e}"))?;
+        let name = item.file_name();
+        let name_str = name.to_string_lossy();
+        if matches!(name_str.as_ref(),
+                    "block-edits.txt" | "block-edits.txt.bak"
+                    | "block-edits.nbt" | PENDING_MAIN_MARKER)
+        {
+            continue;
+        }
+        let from = item.path();
+        let to = dst.join(&name);
+        let kind = item.file_type()
+            .map_err(|e| format!("io_error: {e}"))?;
+        if kind.is_symlink() {
+            return Err(format!(
+                "io_error: refusing to clone symlink {}",
+                from.display()));
+        } else if kind.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else {
+            std::fs::copy(&from, &to)
+                .map_err(|e| format!("io_error: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Boot half of `worlds.import_main`: when a confirmed
+/// main import is staged in
+/// `worlds/.velors-import-main-pending` for the current
+/// `level-name`, back the old main folder up to
+/// `worlds/<main>.backup-<timestamp>` and rename the
+/// staged import into its place. Runs before seed/
+/// layout/save handling (server.rs), so the imported
+/// world is simply the main world from then on. A
+/// staging folder for a different level-name is left
+/// untouched with a warning; a staged folder without a
+/// readable native store is a boot error naming the
+/// remedy, never a silent fall-back to the old main.
+pub fn apply_pending_main_import(
+    data_dir: &Path,
+    level_name: &str,
+    main_dir: &Path,
+) -> Result<Option<String>, String> {
+    let worlds_dir = data_dir.join("worlds");
+    let pending = worlds_dir.join(PENDING_MAIN_DIR);
+    if !pending.exists() {
+        return Ok(None);
+    }
+    let marker: Json = std::fs::read_to_string(
+        pending.join(PENDING_MAIN_MARKER))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Json::Null);
+    let staged_for = marker.get("main")
+        .and_then(|v| v.as_str()).unwrap_or("");
+    if staged_for != level_name {
+        crate::log_line(format!(
+            "[multiworld] [!] staged main import in {} is \
+             for level-name {staged_for:?}, not current \
+             {level_name:?}; leaving it untouched (delete \
+             that folder to discard it)",
+            pending.display()));
+        return Ok(None);
+    }
+    match ImportedWorldStore::open_native(&pending) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(format!(
+            "staged main import in {} has no readable \
+             native store; refusing to start over it — \
+             delete that folder to keep the current main \
+             world, or re-run /mw import-main",
+            pending.display())),
+        Err(e) => return Err(format!(
+            "staged main import in {} is unreadable ({e}); \
+             refusing to start over it — delete that \
+             folder to keep the current main world",
+            pending.display())),
+    }
+    let mut backup: Option<PathBuf> = None;
+    if main_dir.exists() {
+        let stamp = unix_now();
+        let mut candidate = worlds_dir.join(format!(
+            "{level_name}.backup-{stamp}"));
+        let mut n = 1;
+        while candidate.exists() {
+            candidate = worlds_dir.join(format!(
+                "{level_name}.backup-{stamp}-{n}"));
+            n += 1;
+        }
+        std::fs::rename(main_dir, &candidate).map_err(|e| {
+            format!(
+                "cannot back up current main folder {} to \
+                 {}: {e}", main_dir.display(),
+                candidate.display())
+        })?;
+        backup = Some(candidate);
+    }
+    if let Err(e) = std::fs::rename(&pending, main_dir) {
+        // Roll the old main back: a half-swap must never
+        // leave the server without its main folder.
+        if let Some(backup) = &backup {
+            let _ = std::fs::rename(backup, main_dir);
+        }
+        return Err(format!(
+            "cannot move staged main import {} into {}: {e}",
+            pending.display(), main_dir.display()));
+    }
+    Ok(Some(format!(
+        "imported main world installed from {} (source {}); \
+         previous main folder backed up to {}",
+        pending.display(),
+        marker.get("source").and_then(|v| v.as_str())
+            .unwrap_or("?"),
+        backup.as_ref().map(|b| b.display().to_string())
+            .unwrap_or_else(|| "(none — no previous main \
+                                  folder)".into()))))
 }
 
 fn parse_opt_range(
@@ -803,13 +1868,16 @@ fn default_spawn(generator: Generator) -> [f64; 3] {
         Generator::Nether => [0.5, 64.0, 0.5],
         Generator::End => [0.5, 64.0, 0.5],
         Generator::Normal => [0.5, 64.0, 0.5],
+        // Replaced by the metadata spawn at import/load.
+        Generator::Imported => [0.5, 64.0, 0.5],
     }
 }
 
 /// Real spawn of a freshly built extra World.
 fn spawn_for(world: &World, generator: Generator) -> [f64; 3] {
     match generator {
-        Generator::Normal | Generator::Flat | Generator::Void => {
+        Generator::Normal | Generator::Flat | Generator::Void
+        | Generator::Imported => {
             let (x, y, z) = world.spawn_point();
             [x as f64, y as f64, z as f64]
         }
@@ -913,6 +1981,13 @@ pub fn settings_from_create_args(
             .ok_or("invalid_argument: generator must be \
                     normal|flat|void|nether|end")?,
     };
+    if generator == Generator::Imported {
+        return Err("invalid_argument: generator \
+                    \"imported\" is created by worlds.import \
+                    (or by dropping a Bedrock world folder \
+                    into worlds/<name>/), not worlds.create"
+            .into());
+    }
     let opt_i32 = |key: &str| -> Result<Option<i32>, String> {
         match args.get(key) {
             None | Some(Json::Null) => Ok(None),
@@ -966,6 +2041,7 @@ mod tests {
             difficulty: 1,
             pvp: true,
             spawn: [0.5, 64.0, 0.5],
+            imported: None,
         }
     }
 
@@ -1141,6 +2217,7 @@ mod tests {
                     difficulty: 1,
                     pvp: true,
                     spawn: [0.5, 64.0, 0.5],
+                    imported: None,
                 },
                 Arc::new(crate::server::World::new(42)),
                 None,
@@ -1238,6 +2315,246 @@ mod tests {
         let deleted = call(&mut mgr, "worlds.delete",
             json!({"name": "lobby2"})).unwrap();
         assert_eq!(deleted["deleted"], "lobby2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- imported Bedrock worlds (Lane B integration) --
+    fn wait_imports(mw: &mut Multiworld) {
+        for _ in 0..600 {
+            mw.poll_pending_imports();
+            if mw.pending_imports.is_empty() { return; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("background import did not finish");
+    }
+
+    fn drop_bedrock_folder(dir: &Path) {
+        crate::bedrock_import::write_test_bedrock_world(dir);
+    }
+
+    #[test]
+    fn imported_discovery_load_clone_delete() {
+        let cfg = temp_config("imported");
+        let main_world = Arc::new(World::new(42));
+        // Dropped Bedrock folder + an archive in imports/.
+        drop_bedrock_folder(
+            &cfg.data_dir.join("worlds/dropped"));
+        std::fs::create_dir_all(cfg.data_dir.join("imports"))
+            .unwrap();
+        crate::bedrock_import::write_test_mcworld(
+            &cfg.data_dir.join("imports/park.mcworld"));
+        // A plain folder is not discovered.
+        std::fs::create_dir_all(
+            cfg.data_dir.join("worlds/plain")).unwrap();
+
+        let mut mw = Multiworld::new(
+            cfg.clone(), main_info(), main_world.clone(), None);
+        let s = mw.settings("dropped").expect("discovered");
+        assert_eq!(s.generator, Generator::Imported);
+        assert!(!mw.is_loaded("dropped"));
+        assert!(mw.settings("plain").is_none());
+        assert!(mw.discoverable_sources().iter()
+            .any(|s| s == "imports/park.mcworld"));
+
+        wait_imports(&mut mw);
+        let world = mw.load("dropped").unwrap();
+        assert!(world.imported_metadata().is_some());
+        let md = world.imported_metadata().unwrap();
+        assert_eq!(mw.settings("dropped").unwrap().seed,
+                   md.seed);
+        assert_eq!(mw.settings("dropped").unwrap().spawn,
+                   Some(md.spawn));
+        drop(world);
+        mw.unload("dropped").unwrap();
+
+        // Import by bare archive name from imports/.
+        let doc = mw.import_world("park", None).unwrap();
+        assert_eq!(doc["queued"], true);
+        assert_eq!(doc["source"], "imports/park.mcworld");
+        wait_imports(&mut mw);
+        let doc = mw.world_json("park", 0).unwrap();
+        assert_eq!(doc["generator"], "imported");
+        assert!(doc["imported"].is_object());
+        // Source archive untouched by import and delete.
+        assert!(cfg.data_dir.join("imports/park.mcworld")
+            .exists());
+        // Re-import unloaded imported world is allowed;
+        // importing over a normal world is not.
+        assert!(mw.import_world("park", Some("park.mcworld"))
+            .is_ok());
+        wait_imports(&mut mw);
+        mw.create(settings("arena", Generator::Void)).unwrap();
+        assert!(mw.import_world("arena", None).is_err());
+        assert!(mw.import_world("world", None).is_err());
+
+        // Clone copies the native store folder.
+        let cloned = mw.clone_world("park", "park2").unwrap();
+        assert_eq!(cloned.generator, Generator::Imported);
+        let world2 = mw.load("park2").unwrap();
+        assert!(world2.imported_metadata().is_some());
+        drop(world2);
+        mw.unload("park2").unwrap();
+
+        // Delete removes only worlds/<name>.
+        mw.delete("park").unwrap();
+        assert!(!cfg.data_dir.join("worlds/park").exists());
+        assert!(cfg.data_dir.join("imports/park.mcworld")
+            .exists());
+
+        // Registry JSON round-trips the imported generator
+        // and old files without it still parse.
+        let mw2 = Multiworld::new(
+            cfg.clone(), main_info(), main_world.clone(), None);
+        assert_eq!(mw2.settings("dropped").unwrap().generator,
+                   Generator::Imported);
+        let old = settings_from_json(&json!({
+            "name": "legacy", "seed": 5, "generator": "flat",
+        })).unwrap();
+        assert_eq!(old.generator, Generator::Flat);
+        assert!(settings_from_create_args(&json!({
+            "name": "x", "generator": "imported",
+        })).is_err());
+        let _ = std::fs::remove_dir_all(&cfg.data_dir);
+    }
+
+    #[test]
+    fn import_source_resolution_is_confined() {
+        let cfg = temp_config("srcsafe");
+        let worlds = cfg.data_dir.join("worlds");
+        std::fs::create_dir_all(&worlds).unwrap();
+        std::fs::create_dir_all(cfg.data_dir.join("imports"))
+            .unwrap();
+        std::fs::write(
+            cfg.data_dir.join("imports/a.mcworld"), b"x")
+            .unwrap();
+        std::fs::write(cfg.data_dir.join("secret.mcworld"), b"x")
+            .unwrap();
+        for bad in ["../secret.mcworld", "/etc/passwd",
+                    "imports/../secret.mcworld",
+                    "a/b.mcworld", "..\\secret.mcworld",
+                    "worlds/../../secret.mcworld", ".", ".."] {
+            assert!(resolve_import_source(
+                &worlds, "x", Some(bad)).is_err(), "{bad}");
+        }
+        assert!(resolve_import_source(
+            &worlds, "x", Some("a.mcworld")).is_ok());
+        assert!(resolve_import_source(
+            &worlds, "x", Some("imports/a.mcworld")).is_ok());
+        assert!(resolve_import_source(
+            &worlds, "x", Some("worlds/a.mcworld")).is_err());
+        assert!(resolve_import_source(
+            &worlds, "a", None).is_ok());
+        let _ = std::fs::remove_dir_all(&cfg.data_dir);
+    }
+
+    #[test]
+    fn import_main_staging_swaps_at_boot_with_backup() {
+        let cfg = temp_config("importmain");
+        let main_world = Arc::new(World::new(42));
+        std::fs::create_dir_all(cfg.data_dir.join("worlds/world"))
+            .unwrap();
+        std::fs::write(
+            cfg.data_dir.join("worlds/world/level-state.txt"),
+            "old main").unwrap();
+        std::fs::create_dir_all(cfg.data_dir.join("imports"))
+            .unwrap();
+        crate::bedrock_import::write_test_mcworld(
+            &cfg.data_dir.join("imports/new.mcworld"));
+        let mut mw = Multiworld::new(
+            cfg.clone(), main_info(), main_world.clone(), None);
+
+        // No confirm: nothing staged, live main untouched.
+        let ask = mw.stage_import_main("new.mcworld", false)
+            .unwrap();
+        assert_eq!(ask["needs_confirmation"], true);
+        assert!(!cfg.data_dir.join("worlds")
+            .join(PENDING_MAIN_DIR).exists());
+        assert!(cfg.data_dir.join("worlds/world/level-state.txt")
+            .exists());
+
+        // Confirm: staged beside live main, restart needed.
+        let staged = mw.stage_import_main("new.mcworld", true)
+            .unwrap();
+        assert_eq!(staged["queued"], true);
+        wait_imports(&mut mw);
+        assert_eq!(staged["restart_required"], true);
+        assert!(cfg.data_dir.join("worlds/world/level-state.txt")
+            .exists(), "live main untouched until boot");
+
+        // Boot swap: backup of old main + imported in place.
+        let msg = apply_pending_main_import(
+            &cfg.data_dir, "world",
+            &cfg.data_dir.join("worlds/world"))
+            .unwrap().expect("swap applied");
+        assert!(msg.contains("backed up"), "{msg}");
+        assert!(!cfg.data_dir.join("worlds")
+            .join(PENDING_MAIN_DIR).exists());
+        assert!(ImportedWorldStore::open_native(
+            &cfg.data_dir.join("worlds/world"))
+            .unwrap().is_some());
+        let backups: Vec<_> = std::fs::read_dir(
+            cfg.data_dir.join("worlds")).unwrap().flatten()
+            .filter(|e| e.file_name().to_string_lossy()
+                .starts_with("world.backup-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert!(backups[0].path().join("level-state.txt")
+            .exists());
+        // Second boot: nothing staged, no-op.
+        assert!(apply_pending_main_import(
+            &cfg.data_dir, "world",
+            &cfg.data_dir.join("worlds/world"))
+            .unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&cfg.data_dir);
+    }
+
+    #[test]
+    fn worlds_import_host_calls() {
+        let dir = temp_config("importhost").data_dir;
+        std::fs::create_dir_all(dir.join("imports")).unwrap();
+        crate::bedrock_import::write_test_mcworld(
+            &dir.join("imports/park.mcworld"));
+        let mut mgr = crate::plugins::PluginManager::new(
+            dir.clone(), true);
+        let cfg = crate::config::Config {
+            data_dir: dir.clone(),
+            ..crate::config::Config::default()
+        };
+        mgr.set_multiworld(Arc::new(std::sync::Mutex::new(
+            Multiworld::new(
+                cfg, main_info(),
+                Arc::new(crate::server::World::new(42)), None))));
+        assert_eq!(crate::plugins::required_capability(
+            "worlds.import"), Some("world.write"));
+        assert_eq!(crate::plugins::required_capability(
+            "worlds.import_main"), Some("world.write"));
+        let doc = mgr.handle_host_call(
+            "demo", "worlds.import",
+            &json!({"name": "park"})).unwrap();
+        assert_eq!(doc["queued"], true);
+        for _ in 0..600 {
+            let actions = mgr.drain_actions();
+            if actions.iter().any(|a| a["action"] == "worlds.import_done") { break; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(mgr.handle_host_call(
+            "demo", "worlds.import",
+            &json!({"name": "evil",
+                    "source": "../park.mcworld"})).is_err());
+        let ask = mgr.handle_host_call(
+            "demo", "worlds.import_main",
+            &json!({"source": "park.mcworld"})).unwrap();
+        assert_eq!(ask["needs_confirmation"], true);
+        let staged = mgr.handle_host_call(
+            "demo", "worlds.import_main",
+            &json!({"source": "park.mcworld",
+                    "confirm": true})).unwrap();
+        assert_eq!(staged["restart_required"], true);
+        for _ in 0..600 {
+            let actions = mgr.drain_actions();
+            if actions.iter().any(|a| a["action"] == "worlds.import_done" && a["main"] == true) { break; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

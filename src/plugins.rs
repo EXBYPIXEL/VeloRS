@@ -5779,6 +5779,14 @@ impl PluginManager {
     }
 
     pub fn drain_actions(&mut self) -> Vec<Json> {
+        // Background world imports complete here, on the
+        // tick drain, never inside a plugin handler.
+        if let Some(mw) = &self.multiworld {
+            if let Ok(mut mw) = mw.lock() {
+                let done = mw.poll_pending_imports();
+                self.actions.extend(done);
+            }
+        }
         std::mem::take(&mut self.actions)
     }
 
@@ -10246,6 +10254,42 @@ impl PluginManager {
                 };
                 Ok(doc.unwrap_or_else(|| json!({"name": to})))
             }
+            "worlds.import" => {
+                // Convert a Bedrock source (bare name under
+                // worlds/ or imports/ only; the registry
+                // refuses absolute/traversal sources) into
+                // an extra world, registered unloaded.
+                let name = Self::host_text(
+                    call, args, "name", 64, true)?;
+                let source = Self::host_text(
+                    call, args, "source", 255, false)?;
+                let registry = self.multiworld_registry()?;
+                let mut mw = registry.lock().unwrap();
+                mw.import_world(
+                    &name,
+                    if source.trim().is_empty() {
+                        None
+                    } else {
+                        Some(source.trim())
+                    })
+            }
+            "worlds.import_main" => {
+                // Stage a main-world replacement; without
+                // confirm:true nothing is converted and the
+                // answer carries the warning. The swap +
+                // old-main backup happen at next boot.
+                let source = Self::host_text(
+                    call, args, "source", 255, true)?;
+                let confirm = match args.get("confirm") {
+                    None | Some(Json::Null) => false,
+                    Some(v) => v.as_bool().ok_or(
+                        "invalid_argument: confirm must be a \
+                         boolean")?,
+                };
+                let registry = self.multiworld_registry()?;
+                let mut mw = registry.lock().unwrap();
+                mw.stage_import_main(source.trim(), confirm)
+            }
             "worlds.set" => {
                 let name = Self::host_text(
                     call, args, "name", 64, true)?;
@@ -13839,7 +13883,8 @@ pub(crate) fn required_capability(call: &str) -> Option<&'static str> {
         | "world.play_sound" | "world.spawn_particle"
         | "world.stop_sound"
         | "worlds.create" | "worlds.load" | "worlds.unload"
-        | "worlds.delete" | "worlds.clone" | "worlds.set" =>
+        | "worlds.delete" | "worlds.clone" | "worlds.set"
+        | "worlds.import" | "worlds.import_main" =>
             "world.write",
         "entity.get" | "entity.list" | "entity.effects"
         | "ai.list" | "ai.get" | "ai.goals" => "entity.read",

@@ -12,7 +12,7 @@ entry = "libmultiworld.so"
 [[commands]]
 name = "mw"
 description = "MultiWorld: manage and travel between worlds (/mw help)"
-usage = "/mw <help|list|create|load|unload|delete|clone|tp|spawn|setspawn|info|set|who|where|form|portal|reload> [args...]"
+usage = "/mw <help|list|create|load|unload|delete|clone|import|import-main|tp|spawn|setspawn|info|set|who|where|form|portal|reload> [args...]"
 aliases = ["multiworld", "mv"]
 permission = "multiworld.use"
 params = ["args:message:optional"]
@@ -82,6 +82,14 @@ default = "op"
 description = "/mw portal create|list|remove"
 default = "op"
 
+[permissions."multiworld.import"]
+description = "/mw import (Bedrock .mcworld/.zip/folder from imports/ or worlds/)"
+default = "op"
+
+[permissions."multiworld.import_main"]
+description = "/mw import-main (replace main world; confirm + backup + restart)"
+default = "op"
+
 [permissions."multiworld.reload"]
 description = "/mw reload (re-read config.toml)"
 default = "op"
@@ -95,6 +103,7 @@ children = [
   "multiworld.who", "multiworld.create", "multiworld.load",
   "multiworld.unload", "multiworld.delete", "multiworld.clone",
   "multiworld.set", "multiworld.setspawn", "multiworld.portal",
+  "multiworld.import", "multiworld.import_main",
   "multiworld.reload",
 ]
 

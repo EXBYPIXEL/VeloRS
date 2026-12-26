@@ -294,6 +294,16 @@ Login is offline-mode: real clients join with their username, UUID and skin from
 
 World generation follows the vanilla approach: 5-noise climate (temperature, humidity, continentalness, erosion, weirdness) with domain warp, a continental spline from deep ocean to inland, relief peaks, rivers and beaches, then biome surface rules and placed features. 64 overworld biomes, 5 nether biomes and end islands are generated on demand in parallel (rayon), with 278 real vanilla structure templates — villages, igloos, outposts, shipwrecks, bastions, end cities, ancient cities and more.
 
+### Importing a Bedrock world
+
+Bring an existing Minecraft Bedrock world (from the game, a Realm export, or another Bedrock server) into velors — as an extra world beside the main one, or as the main world itself. Imported chunks are authoritative and are never generated over; chunks the imported world does not contain generate with its own seed and generator (normal worlds use the selected engine, flat/void stay flat/void). Seed, spawn, gamemode and difficulty come from the imported world unless you explicitly set them in `server.properties`.
+
+- **Extra world, folder:** drop the unzipped world folder (containing `level.dat` and `db/`) into `worlds/<name>/` and restart — it is discovered and registered automatically (converted on first load), then `/mw tp <name>` with the MultiWorld plugin.
+- **Extra world, file:** put a `.mcworld` or `.zip` in `imports/`, then `/mw import <name> [file.mcworld]` and `/mw tp <name>`. Sources only ever resolve as a bare name inside `worlds/` or `imports/`.
+- **Main world:** drop the Bedrock folder into `worlds/<level-name>/` (or point `level-name` at an imported folder) and restart — it converts at boot and becomes the main world. Or run `/mw import-main <file.mcworld>`, confirm, and restart: the old main folder is backed up to `worlds/<main>.backup-<timestamp>` at boot before the imported world takes its place. Player data is kept either way.
+
+Block edits you make in an imported world persist in velors' own overlay like any other world; the original Bedrock files are not rewritten.
+
 Edited blocks live in a per-dimension overlay, so breaking and placing works everywhere and new joiners see the edits. Worlds, player data and edits persist across restarts with periodic autosave.
 
 ### Entity System
@@ -326,7 +336,7 @@ On first startup velors creates its data-directory layout (current directory on 
 
 ```
 plugins/  datapacks/  resource_packs/  behavior_packs/
-worlds/   config/     logs/            players/     crash-reports/
+worlds/   imports/    config/     logs/            players/     crash-reports/
 server.properties   whitelist.txt   ops.txt   banned-players.txt   banned-ips.txt
 ```
 

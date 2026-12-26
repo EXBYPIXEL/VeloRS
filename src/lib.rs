@@ -239,6 +239,11 @@ pub mod bedrock_sidecar;
 /// IPC client for the Bedrock entity sidecar (mob AI), selected by
 /// `mobai=bedrock` (default); see module docs for phase-1 scope.
 pub mod bedrock_entity;
+/// Bedrock world import: level.dat/db + .mcworld/.zip
+/// conversion into a native lazy chunk store, wired
+/// into `server` (World chunk seam + main-world boot)
+/// and `multiworld` (registry/discovery/import).
+pub mod bedrock_import;
 pub mod velors_adapter;
 pub mod inventory;
 pub mod jigsaw;
@@ -2163,12 +2168,12 @@ mod reexport_audit_tests {
             "animations", "biome_params", "block_tick", "bundle_fetch", "codec", "commands",
             "config",
             "containers", "crafting", "density", "dimensions", "entities", "features",
-            "bedrock_sidecar", "velors_adapter", "inventory", "jigsaw", "live48", "mob_ai",
+            "bedrock_sidecar", "bedrock_entity", "bedrock_import", "velors_adapter", "inventory", "jigsaw", "live48", "mob_ai",
             "mob_hostile", "mob_passive", "multiprotocol",
             "packets", "perf", "player", "plugins", "raknet", "redstone", "registry", "server",
             "structures", "terrain_splines", "vanilla_noise", "villager", "worldgen",
         ];
-        assert_eq!(mounts.len(), 35);
+        assert_eq!(mounts.len(), 37);
         for name in mounts {
             assert_eq!(
                 count_code(&format!("pub mod {};", name)),

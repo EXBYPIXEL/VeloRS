@@ -60,7 +60,9 @@ player-only actions (`form`, `setspawn`, `portal create`, and
 | `/mw load <name>` | `multiworld.load` | Load a world |
 | `/mw unload <name> [force]` | `multiworld.unload` | Unload (`force` kicks/moves players inside, per core) |
 | `/mw delete <name>` then `/mw delete <name> confirm` | `multiworld.delete` | Permanent delete, two-step confirm within 60 s. The main world is refused |
-| `/mw clone <from> <to>` | `multiworld.clone` | Copy a world |
+| `/mw clone <from> <to>` | `multiworld.clone` | Copy a world (imported worlds copy their converted store) |
+| `/mw import <name> [source]` | `multiworld.import` | Import a Bedrock world: `.mcworld`/`.zip` in `imports/` (or `worlds/`), or a world folder; source defaults to the world name |
+| `/mw import-main <source>` then `/mw import-main <source> confirm` | `multiworld.import_main` | Replace the main world with an imported one: staged, old main backed up at next boot, restart required |
 | `/mw tp <world> [player]` | `multiworld.tp` (+`.tp.others` for others) | Teleport to the world's spawn; auto-loads it first (`auto_load_on_tp`) |
 | `/mw spawn <world> [player]` | `multiworld.tp` | Same as `tp` (go to spawn) |
 | `/mw setspawn [world]` | `multiworld.setspawn` | Set a world's spawn to your position (default: your current world) |
@@ -86,7 +88,36 @@ Examples:
 /mw set plots gamemode creative
 /mw delete arena        -> warning
 /mw delete arena confirm
+/mw import park            (imports/park.mcworld)
+/mw import city city.mcworld
+/mw tp park
+/mw import-main newmain.mcworld
+/mw import-main newmain.mcworld confirm   (then restart)
 ```
+
+## Importing Bedrock worlds
+
+Three ways in, all converted by the core (imported chunks are
+authoritative; missing chunks generate with the imported seed
+and generator):
+
+1. Drop an unzipped Bedrock world folder (`level.dat` + `db/`)
+   into `worlds/<name>/` and restart — discovered and
+   registered automatically, converted on first load.
+2. Put a `.mcworld`/`.zip` in `imports/` and run
+   `/mw import <name> [file]`. Sources are bare names inside
+   `worlds/` or `imports/` only.
+3. Replace the main world with `/mw import-main <file>` +
+   confirm + restart (old main folder backed up to
+   `worlds/<main>.backup-<timestamp>` at boot), or simply
+   drop the Bedrock folder into `worlds/<level-name>/` /
+   point `level-name` at it and restart.
+
+Seed/spawn/gamemode/difficulty come from the imported world
+(explicit `server.properties` values win for the main world;
+`/mw set` wins per extra world). Deleting an imported world
+removes only `worlds/<name>/` — the archive in `imports/` is
+never touched.
 
 ## Per-world-group inventories
 

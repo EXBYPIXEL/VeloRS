@@ -15,6 +15,10 @@
 //!   worlds.delete{name}      worlds.clone{from,to}
 //!   worlds.set{name,key,value}
 //!   worlds.teleport{player,world,x?,y?,z?}
+//!   worlds.import{name,source?}  (Bedrock .mcworld/.zip
+//!                 or folder under worlds/ or imports/)
+//!   worlds.import_main{source,confirm?}  (staged main
+//!                 replacement; backup + restart)
 //!   errors: {error:"..."}
 //!
 //! On top of that this plugin provides the /mw command tree,
@@ -53,6 +57,9 @@ struct MultiWorld {
     /// lowercase sender name -> (world, when asked) for the
     /// two-step /mw delete confirmation.
     delete_pending: HashMap<String, (String, Instant)>,
+    /// lowercase sender name -> (source, when asked) for
+    /// the two-step /mw import-main confirmation.
+    import_main_pending: HashMap<String, (String, Instant)>,
     /// Merged portal list (config [[portals]] + KV portals),
     /// cached so the player.move hot path does no host calls.
     portals: Vec<Json>,
@@ -540,6 +547,11 @@ impl MultiWorld {
                 "/mw load <name> | /mw unload <name> [force]".into(),
                 "/mw delete <name> (then /mw delete <name> confirm)".into(),
                 "/mw clone <from> <to>".into(),
+                "/mw import <name> [source] — import a Bedrock \
+                 world (.mcworld/.zip in imports/, or a world \
+                 folder in worlds/)".into(),
+                "/mw import-main <source> — replace the main \
+                 world (confirm step, backup, restart)".into(),
                 "/mw set <world> <gamemode|difficulty|pvp|autoload> <value>".into(),
                 "/mw setspawn [world] — set spawn to your position".into(),
                 "/mw portal create <name> <target_world> [radius]".into(),
@@ -1175,6 +1187,88 @@ impl Plugin for MultiWorld {
                 self.pending_forms
                     .insert(form_id, (sender.name.clone(), names));
                 Ok(String::new())
+            }
+            "import" => {
+                if !self.can(ctx, sender, "multiworld.import", None) {
+                    return Ok(self.no_perm());
+                }
+                let Some(name) = args.first() else {
+                    return Ok("Usage: /mw import <name> [source] \
+                               — source is a .mcworld/.zip file \
+                               or world folder name in imports/ \
+                               or worlds/ (default: guessed from \
+                               <name>)".into());
+                };
+                if !valid_world_name(name) {
+                    return Ok(self.msg("error", "§c{error}", &[("error",
+                        "world name must be [A-Za-z0-9_-], max 64")]));
+                }
+                let mut req = json!({"name": name});
+                if let Some(source) = args.get(1) {
+                    req["source"] = json!(source);
+                }
+                let res = ctx.host_call("worlds.import", req);
+                match err_of(&res) {
+                    Some(e) => Ok(self.msg("error", "§c{error}",
+                                           &[("error", &e)])),
+                    None => Ok(self.msg("importing",
+                        "§e{error}",
+                        &[("error", &s(&res, "message"))]))
+                }
+            }
+            "import-main" | "import_main" => {
+                if !self.can(ctx, sender,
+                             "multiworld.import_main", None) {
+                    return Ok(self.no_perm());
+                }
+                let Some(source) = args.first() else {
+                    return Ok("Usage: /mw import-main <source> \
+                               (then /mw import-main <source> \
+                               confirm) — source is a \
+                               .mcworld/.zip or world folder in \
+                               imports/ or worlds/".into());
+                };
+                let confirmed = args.get(1)
+                    .map(|a| a.eq_ignore_ascii_case("confirm"))
+                    .unwrap_or(false);
+                let key = sender.name.to_lowercase();
+                let pending_ok = self.import_main_pending
+                    .get(&key)
+                    .map(|(src, when)| {
+                        src == source
+                            && when.elapsed()
+                                < Duration::from_secs(60)
+                    }).unwrap_or(false);
+                if !confirmed || !pending_ok {
+                    // Ask the core for the warning text
+                    // (nothing is converted or touched).
+                    let res = ctx.host_call(
+                        "worlds.import_main",
+                        json!({"source": source}));
+                    if let Some(e) = err_of(&res) {
+                        return Ok(self.msg("error", "§c{error}",
+                                           &[("error", &e)]));
+                    }
+                    self.import_main_pending.insert(
+                        key, (source.to_string(),
+                              Instant::now()));
+                    return Ok(self.msg("import_main_confirm",
+                        "§c{error} Run §f/mw import-main \
+                         {name} confirm§c within 60s.",
+                        &[("error", &s(&res, "warning")),
+                          ("name", source)]));
+                }
+                self.import_main_pending.remove(&key);
+                let res = ctx.host_call(
+                    "worlds.import_main",
+                    json!({"source": source, "confirm": true}));
+                match err_of(&res) {
+                    Some(e) => Ok(self.msg("error", "§c{error}",
+                                           &[("error", &e)])),
+                    None => Ok(self.msg("import_main_staged",
+                        "§e{error}",
+                        &[("error", &s(&res, "message"))])),
+                }
             }
             "portal" => self.portal_command(ctx, sender, &args),
             "reload" => {
