@@ -25,6 +25,7 @@ def download_btn(p, cls, label):
         d = {"name": p["name"], "version": p["version"],
              "folder": pkg.get("folder") or p["slug"],
              "base": pkg["base"], "files": pkg["files"]}
+        if pkg.get("optional"): d["optional"] = pkg["optional"]
         return (f'<button type="button" id="download" class="{cls}" '
                 f'data-plugin-download="{esc(json.dumps(d))}">{label}</button>')
     return f'<a class="{cls}" href="{esc(p.get("download_url") or p["repository"])}" rel="noopener">{label}</a>'
@@ -241,8 +242,9 @@ def main():
         out = SITE / "plugins" / slug / "index.html"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(page)
+        card_cover = cover[len(BASE + "/plugins/"):] if cover.startswith(BASE + "/plugins/") else cover
         cards.append(f'''<article class="card plugin-card" data-name="{esc(p['name'].lower())}" data-category="{esc(p['category'])}">
-<a class="plugin-card-img" href="{slug}/"><img src="{esc(cover)}" alt="{esc(p['name'])} cover image" loading="lazy" width="1024" height="1024"></a><div class="plugin-card-body">
+<a class="plugin-card-img" href="{slug}/"><img src="{esc(card_cover)}" alt="{esc(p['name'])} cover image" loading="lazy" width="1024" height="1024"></a><div class="plugin-card-body">
 <h3><a href="{slug}/">{esc(p['name'])}</a></h3><p>{esc(p['description'])}</p>
 <div class="tags"><span class="tag">{esc(p['category'])}</span><span class="tag purple">{esc(p['language'])}</span><span class="tag">v{esc(p['version'])}</span><span class="tag">{esc(p['status'].title())}</span></div>
 <p class="plugin-meta">by {esc(p['author'])} · <a href="{slug}/">Plugin page</a> · <a href="{esc(p['repository'])}" rel="noopener">Source</a></p><div class="plugin-card-actions"><a class="btn store" href="{slug}/#download"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg>Download</a><a class="btn" href="{slug}/"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>View plugin</a></div></div></article>''')

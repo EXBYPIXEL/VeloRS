@@ -1,0 +1,82 @@
+# MultiWorld (official velors plugin) — config.toml
+# Edit, then run /mw reload in game/console (no restart needed).
+
+# Open these subcommands to regular (non-op) players.
+# Permission nodes multiworld.list / multiworld.tp /
+# multiworld.form still work when these are false.
+allow_player_list = true
+allow_player_tp = true
+allow_player_form = true
+
+# /mw tp to an unloaded world loads it first.
+auto_load_on_tp = true
+
+# Apply the destination world's gamemode to the player on
+# teleport (in case the core does not do it itself).
+apply_world_gamemode = true
+
+# Separate inventory per world group (see [inventory_groups]).
+# Worlds that share a group share one inventory; a world in no
+# group is its own group. Saved inventories live in the plugin
+# KV store (data/kv.json). NOTE: item meta/NBT (durability,
+# enchantments, custom names) is not exposed by the plugin API
+# read side, so a swapped stack keeps item id + count only.
+separate_inventories = true
+# Also swap XP total with the inventory group.
+separate_xp = true
+# Also swap health/food with the inventory group.
+separate_health_food = false
+
+# Default generator for /mw create when none is given:
+# normal | flat | void | nether | end
+default_generator = "normal"
+
+# Seconds a player must wait between portal teleports
+# (stops bounce loops when two portals face each other).
+portal_cooldown_seconds = 3
+
+# Inventory groups: group name = [worlds sharing one inventory].
+# Example (uncomment and rename to your worlds):
+[inventory_groups]
+# survival = ["world", "world_nether", "world_the_end"]
+# creative = ["plots", "build"]
+
+# Walk-in portals: stepping within `radius` blocks of (x,y,z)
+# in `world` teleports the player to `target_world`'s spawn
+# (or to tx/ty/tz when given). Portals can also be created
+# in game with /mw portal create — those are stored in KV.
+# [[portals]]
+# name = "to-plots"
+# world = "world"
+# x = 0.5
+# y = 64.0
+# z = 0.5
+# radius = 1.5
+# target_world = "plots"
+# tx = 0.5
+# ty = 65.0
+# tz = 0.5
+
+# Messages. Placeholders: {world} {player} {name} {error}
+# {count} {group}. Bedrock section-sign colour codes work.
+[messages]
+prefix = "§6[MultiWorld]§r "
+no_permission = "§cYou do not have permission for that."
+console_only_player = "§cConsole must name a player: /mw tp <world> <player>"
+world_not_found = "§cWorld '{world}' does not exist. /mw list shows all worlds."
+teleported = "Teleported to §a{world}§r."
+teleported_other = "Teleported §a{player}§r to §a{world}§r."
+created = "World §a{world}§r created."
+loaded = "World §a{world}§r loaded."
+unloaded = "World §a{world}§r unloaded."
+deleted = "World §a{world}§r deleted."
+cloned = "World §a{world}§r cloned to §a{name}§r."
+delete_confirm = "§cThis permanently deletes world '{world}' ({count} player(s) inside). Run §f/mw delete {world} confirm§c within 60s to confirm."
+spawn_set = "Spawn of §a{world}§r set to your position."
+set_done = "§a{world}§r: {name} = {count}."
+reloaded = "MultiWorld config reloaded."
+portal_created = "Portal §a{name}§r created -> §a{world}§r."
+portal_removed = "Portal §a{name}§r removed."
+form_title = "Travel to a world"
+form_content = "You are in §a{world}§r. Pick a destination:"
+error = "§c{error}"

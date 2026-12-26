@@ -1,0 +1,110 @@
+id = "multiworld"
+name = "MultiWorld"
+version = "1.0.0"
+api = "0.1"
+authors = ["EXBY"]
+description = "Official multi-world plugin: create/load/unload/clone/delete worlds, teleport + form UI, per-world-group inventories, walk-in portals"
+
+[runtime]
+kind = "native"
+entry = "libmultiworld.so"
+
+[[commands]]
+name = "mw"
+description = "MultiWorld: manage and travel between worlds (/mw help)"
+usage = "/mw <help|list|create|load|unload|delete|clone|tp|spawn|setspawn|info|set|who|where|form|portal|reload> [args...]"
+aliases = ["multiworld", "mv"]
+permission = "multiworld.use"
+params = ["args:message:optional"]
+
+# Subcommand permissions are checked inside the plugin (one /mw
+# command, subcommands parsed by the plugin). Defaults are op,
+# except multiworld.use; /mw list, /mw tp, /mw spawn and /mw form
+# can additionally be opened to everyone in config.toml
+# (allow_player_list / allow_player_tp / allow_player_form).
+[permissions."multiworld.use"]
+description = "Run /mw at all (subcommands check their own node)"
+default = "everyone"
+
+[permissions."multiworld.list"]
+description = "/mw list"
+default = "op"
+
+[permissions."multiworld.tp"]
+description = "/mw tp and /mw spawn (self)"
+default = "op"
+
+[permissions."multiworld.tp.others"]
+description = "Teleport other players with /mw tp <world> <player>"
+default = "op"
+
+[permissions."multiworld.form"]
+description = "/mw form world-picker UI"
+default = "op"
+
+[permissions."multiworld.info"]
+description = "/mw info"
+default = "op"
+
+[permissions."multiworld.who"]
+description = "/mw who and /mw where"
+default = "op"
+
+[permissions."multiworld.create"]
+description = "/mw create"
+default = "op"
+
+[permissions."multiworld.load"]
+description = "/mw load"
+default = "op"
+
+[permissions."multiworld.unload"]
+description = "/mw unload"
+default = "op"
+
+[permissions."multiworld.delete"]
+description = "/mw delete (two-step confirm)"
+default = "op"
+
+[permissions."multiworld.clone"]
+description = "/mw clone"
+default = "op"
+
+[permissions."multiworld.set"]
+description = "/mw set (gamemode/difficulty/pvp/autoload)"
+default = "op"
+
+[permissions."multiworld.setspawn"]
+description = "/mw setspawn"
+default = "op"
+
+[permissions."multiworld.portal"]
+description = "/mw portal create|list|remove"
+default = "op"
+
+[permissions."multiworld.reload"]
+description = "/mw reload (re-read config.toml)"
+default = "op"
+
+[permissions."multiworld.admin"]
+description = "All MultiWorld subcommands"
+default = "op"
+children = [
+  "multiworld.use", "multiworld.list", "multiworld.tp",
+  "multiworld.tp.others", "multiworld.form", "multiworld.info",
+  "multiworld.who", "multiworld.create", "multiworld.load",
+  "multiworld.unload", "multiworld.delete", "multiworld.clone",
+  "multiworld.set", "multiworld.setspawn", "multiworld.portal",
+  "multiworld.reload",
+]
+
+[capabilities]
+chat_send = true
+player_read = true
+player_write = true
+world_read = true
+world_write = true
+ui_forms = true
+kv = true
+config = true
+services = true

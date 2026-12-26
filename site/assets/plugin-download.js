@@ -60,14 +60,39 @@
       try { p = JSON.parse(btn.dataset.pluginDownload); } catch (e) { return; }
       var label = btn.textContent;
       btn.dataset.busy = '1'; btn.textContent = 'Preparing download…';
-      Promise.all(p.files.map(function (path) {
-        return fetch(p.base + path).then(function (r) {
-          if (!r.ok) throw new Error(path + ' ' + r.status);
+      var jobs = p.files.map(function (path) { return { path: path, optional: false }; })
+        .concat((p.optional || []).map(function (path) {
+          return { path: path, optional: true };
+        }));
+      Promise.all(jobs.map(function (job) {
+        return fetch(p.base + job.path).then(function (r) {
+          if (!r.ok) {
+            /* Optional files (e.g. a platform binary not published yet)
+               are skipped instead of failing the whole package. */
+            if (job.optional) return null;
+            throw new Error(job.path + ' ' + r.status);
+          }
           return r.arrayBuffer();
         }).then(function (buf) {
-          return { path: p.folder + '/' + path, data: new Uint8Array(buf) };
-        });
+          if (!buf) return null;
+          /* Compiled binaries ship base64-encoded in the repo
+             (libmultiworld.so.b64); decode them back to the real
+             binary inside the package. */
+          if (job.path.slice(-4) === '.b64') {
+            var bin = atob(new TextDecoder().decode(buf)
+              .replace(/\s+/g, ''));
+            var data = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) {
+              data[i] = bin.charCodeAt(i);
+            }
+            return { path: p.folder + '/' + job.path.slice(0, -4),
+                     data: data };
+          }
+          return { path: p.folder + '/' + job.path,
+                   data: new Uint8Array(buf) };
+        }).catch(function (e) { if (job.optional) return null; throw e; });
       })).then(function (files) {
+        files = files.filter(Boolean);
         files.push({ path: p.folder + '/INSTALL.txt',
                      data: new TextEncoder().encode(installNote(p)) });
         var url = URL.createObjectURL(zipStore(files));

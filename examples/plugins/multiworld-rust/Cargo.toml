@@ -1,0 +1,20 @@
+[package]
+name = "multiworld-rust"
+version = "1.0.0"
+edition = "2021"
+description = "Official velors MultiWorld plugin (Rust native cdylib): create/load/teleport between worlds, per-world-group inventories, portals, form UI"
+
+# Standalone package: not a member of the server workspace
+# above it in the tree, so `cargo build --release` works
+# right here in the plugin folder.
+[workspace]
+
+[lib]
+name = "multiworld"
+crate-type = ["cdylib"]
+
+[dependencies]
+velors-plugin-sdk = { path = "../../../sdk/rust" }
+
+[profile.release]
+panic = "unwind"
