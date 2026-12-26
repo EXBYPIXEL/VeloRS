@@ -9,7 +9,7 @@
   state-only entries from the menu. Preserve creative entry ids.
 - Offer an optional texture pack to native 1.21.50 clients.
   See [resource pack setup](resource_packs/README.md).
-- Use the Helix module repositories already named in both Go manifests.
+- Restore the pinned module repository links in both Go manifests.
   Keep the existing commit and data pins. Align Cargo.lock with 0.8.5.
 
 ## 0.8.5 (2026-12-25)
