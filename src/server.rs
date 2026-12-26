@@ -40,6 +40,8 @@ use crate::player::{
     BlockStateProps, Outbound, Player, PlayerStateKind, SharedPacket,
     StateAwareBlockAccess, MAX_MOVE_PER_PACKET,
 };
+use crate::multiworld::{Generator as MwGenerator, MainWorldInfo,
+                        Multiworld};
 use crate::plugins::{player_json_full, HostCallbacks, PluginManager};
 use serde_json::{json, Value as Json};
 use crate::raknet::{monotonic_now, Connection, ConnectionEvent, RakNetServer};
@@ -2414,6 +2416,35 @@ impl World {
         self.invalidate_chunk_packets(
             dim, x.div_euclid(16), z.div_euclid(16));
         runtime
+    }
+
+    /// Snapshot of every edited block + biome override,
+    /// in persistence record form. Multiworld saves/clones
+    /// extra worlds through this; the main snapshot save
+    /// keeps its own inline copy in the manifest set.
+    pub fn edits_snapshot(
+        &self,
+    ) -> (Vec<BlockEdit>, Vec<BiomeOverride>) {
+        let mut edits: Vec<BlockEdit> = Vec::new();
+        let mut biomes: Vec<BiomeOverride> = Vec::new();
+        for dim in 0..3 {
+            for entry in self.edits[dim].iter() {
+                let (x, y, z) = *entry.key();
+                edits.push(BlockEdit {
+                    dimension: dim as i32, x, y, z,
+                    runtime_id: entry.value().0,
+                    name: entry.value().1.clone(),
+                });
+            }
+            for entry in self.biome_overrides[dim].iter() {
+                let (x, y, z) = *entry.key();
+                biomes.push(BiomeOverride {
+                    dimension: dim as i32, x, y, z,
+                    biome: *entry.value(),
+                });
+            }
+        }
+        (edits, biomes)
     }
 
     /// Drain queued generic gateway-centre writes
@@ -6190,23 +6221,24 @@ impl MovementCoalescer {
 /// against chat/combat/control queued before or after
 /// the flush is unchanged.
 fn movement_batches(
-    actors: &[(SocketAddr, i32, SharedPacket)],
-    recipients: &[(SocketAddr, i32, bool)],
+    actors: &[(SocketAddr, i32, String, SharedPacket)],
+    recipients: &[(SocketAddr, i32, String, bool)],
 ) -> Vec<(SocketAddr, Vec<SharedPacket>)> {
     let mut out = Vec::new();
-    for &(addr, dim, spawned) in recipients {
+    for (addr, dim, world, spawned) in recipients {
         if !spawned {
             continue;
         }
         let packets: Vec<SharedPacket> = actors
             .iter()
-            .filter(|(actor, actor_dim, _)| {
-                *actor != addr && *actor_dim == dim
+            .filter(|(actor, actor_dim, actor_world, _)| {
+                actor != addr && actor_dim == dim
+                    && actor_world == world
             })
-            .map(|(_, _, packet)| packet.clone())
+            .map(|(_, _, _, packet)| packet.clone())
             .collect();
         if !packets.is_empty() {
-            out.push((addr, packets));
+            out.push((*addr, packets));
         }
     }
     out
@@ -7508,6 +7540,15 @@ struct BedrockGridScratch {
 struct Game {
     shared: Arc<Shared>,
     world: Arc<World>,
+    /// Multiworld registry (extra worlds beside the main
+    /// one), shared with the plugin manager so worlds.*
+    /// host calls answer synchronously. Lock briefly,
+    /// never across plugin dispatch. See multiworld.rs
+    /// for what is and is not routed per world.
+    multiworld: Arc<Mutex<Multiworld>>,
+    /// Main world's name (level-name at startup), cached
+    /// so broadcast filtering needs no registry lock.
+    main_world: String,
     players: HashMap<SocketAddr, Player>,
     /// Block entities / containers (chests, furnaces, hoppers, ...).
     containers: ContainerStore,
@@ -7602,7 +7643,7 @@ struct Game {
     /// loaded) instead of one batch per change broadcast
     /// dimension-wide -- the 35k-UpdateBlock flood shape.
     pending_block_updates: std::cell::RefCell<
-        HashMap<(i32, BlockPos), i32>>,
+        HashMap<(String, i32, BlockPos), i32>>,
     /// Block-update production counter for the periodic
     /// [net] queue log (coalesced entries flushed).
     block_updates_flushed: std::cell::Cell<u64>,
@@ -9351,6 +9392,38 @@ impl Game {
                 ..HostCallbacks::default()
             });
         }
+        // Multiworld registry: extra worlds from
+        // worlds/multiworld.json (settings only here; no
+        // World is built until load/autoload/teleport, so
+        // an unloaded world costs nothing). Shared with
+        // the plugin manager for synchronous worlds.* host
+        // calls. Main-world identity snapshot: level-name
+        // is the main world's name everywhere (player.world,
+        // worlds.list), seed/generator from config,
+        // gamemode/difficulty/pvp/spawn live values.
+        let multiworld = Arc::new(Mutex::new(Multiworld::new(
+            cfg.clone(),
+            MainWorldInfo {
+                name: cfg.level_name.clone(),
+                seed: cfg.world_seed,
+                generator: if cfg.gen_options().flat {
+                    MwGenerator::Flat
+                } else if cfg.gen_options().void {
+                    MwGenerator::Void
+                } else {
+                    MwGenerator::Normal
+                },
+                gamemode: cfg.gamemode,
+                difficulty: init_difficulty,
+                pvp: cfg.pvp,
+                spawn: [world_spawn.0 as f64,
+                        world_spawn.1 as f64,
+                        world_spawn.2 as f64],
+            },
+            world.clone(),
+            None,
+        )));
+        plugins.set_multiworld(multiworld.clone());
         // Containers + loot provenance load (before the
         // struct literal so both fields share one load):
         // containers.nbt first, KV fallback; missing both =
@@ -9454,6 +9527,8 @@ impl Game {
             default_gamemode: cfg.gamemode,
             shared,
             world,
+            multiworld,
+            main_world: cfg.level_name.clone(),
             players: HashMap::new(),
             dims: [DimState::default(), DimState::default(), DimState::default()],
             next_runtime: 1,
@@ -9782,6 +9857,7 @@ impl Game {
             "sneaking": p.state.sneaking,
             "sprinting": p.state.sprinting,
         });
+        record["world"] = json!(p.world);
         record["effects"] = json!(p.effects.iter().map(
             |(name, (amp, ticks))| json!({
                 "effect": name, "amplifier": amp,
@@ -11761,12 +11837,310 @@ impl Game {
                         self.broadcast(pkt, None, None);
                     }
                 }
+                "worlds.teleport" => {
+                    let world = action.get("world")
+                        .and_then(|w| w.as_str())
+                        .unwrap_or("").to_string();
+                    let coord = |k: &str| action.get(k)
+                        .and_then(|v| v.as_f64())
+                        .filter(|v| v.is_finite());
+                    if let Some(addr) = action.get("player")
+                        .and_then(|pl| self.addr_by_plugin_ref(pl))
+                    {
+                        if let Err(e) = self.teleport_to_world(
+                            addr, &world,
+                            (coord("x"), coord("y"), coord("z")))
+                        {
+                            log_line(format!(
+                                "[multiworld] worlds.teleport \
+                                 refused: {e}"));
+                        }
+                    } else {
+                        log_line(
+                            "[multiworld] worlds.teleport: \
+                             player not online".to_string());
+                    }
+                }
+                "worlds.unload" => {
+                    // Force path only (plugins.rs unloads
+                    // synchronously when empty): move
+                    // occupants to the main world, unload,
+                    // fire world.unload after.
+                    let name = action.get("name")
+                        .and_then(|w| w.as_str())
+                        .unwrap_or("").to_string();
+                    self.force_unload_world(&name);
+                }
+                "worlds.refresh_players" => {
+                    let name = action.get("name")
+                        .and_then(|w| w.as_str())
+                        .unwrap_or("").to_string();
+                    let occupants: Vec<SocketAddr> = self
+                        .players.values()
+                        .filter(|pl| pl.world == name)
+                        .map(|pl| pl.addr).collect();
+                    for addr in occupants {
+                        self.apply_world_entry_settings(addr);
+                    }
+                }
                 other => {
                     log_line(format!(
                         "[plugins] unhandled queued action {:?} \
                          (no server.rs applier)", other));
                 }
             }
+        }
+    }
+
+
+    // -- multiworld -------------------------------------
+    // Registry in multiworld.rs; routing lives here.
+    // Lock rule: brief registry locks only, never held
+    // across plugin dispatch (a handler may call
+    // worlds.* re-entrantly).
+
+    fn main_world_name(&self) -> String {
+        self.main_world.clone()
+    }
+
+    fn is_main_world(&self, name: &str) -> bool {
+        name == self.main_world
+    }
+
+    /// The `World` a player reads/writes/streams from:
+    /// their extra world's loaded World, else the main
+    /// one (main world, unknown name, or a world that was
+    /// force-unloaded under them mid-teleport).
+    fn world_for(&self, addr: SocketAddr) -> Arc<World> {
+        let name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
+        self.world_arc_for_name(&name)
+    }
+
+    fn world_arc_for_name(&self, name: &str) -> Arc<World> {
+        if name.is_empty() {
+            return self.world.clone();
+        }
+        let mw = self.multiworld.lock().unwrap();
+        if mw.is_main(name) {
+            return self.world.clone();
+        }
+        mw.loaded_world(name)
+            .unwrap_or_else(|| self.world.clone())
+    }
+
+    /// Resolved per-world settings for entry/PvP/survival:
+    /// (gamemode to apply if the world sets one, difficulty,
+    /// pvp, spawn, dimension). None = unknown world.
+    fn world_entry_settings(
+        &self,
+        name: &str,
+    ) -> Option<(Option<i32>, i32, bool, [f64; 3], i32)> {
+        let mw = self.multiworld.lock().unwrap();
+        if mw.is_main(name) {
+            // Returning to main does not force the default
+            // gamemode over whatever the player has; main
+            // difficulty/pvp are the live server values.
+            return Some((
+                None,
+                self.difficulty,
+                self.config().pvp
+                    && self.gamerule_bool("pvp", true),
+                [self.world_spawn.0 as f64,
+                 self.world_spawn.1 as f64,
+                 self.world_spawn.2 as f64],
+                0,
+            ));
+        }
+        let s = mw.settings(name)?;
+        Some((
+            s.gamemode,
+            s.difficulty.unwrap_or(self.difficulty),
+            s.pvp.unwrap_or_else(|| {
+                self.config().pvp
+                    && self.gamerule_bool("pvp", true)
+            }),
+            s.spawn.unwrap_or([0.5, 64.0, 0.5]),
+            s.generator.dimension(),
+        ))
+    }
+
+    /// Apply the player's current world gamemode (when the
+    /// world sets one) + difficulty packet. Called on
+    /// cross-world entry and on worlds.set refresh.
+    fn apply_world_entry_settings(&mut self, addr: SocketAddr) {
+        let name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
+        let Some((gamemode, difficulty, _, _, _)) =
+            self.world_entry_settings(&name)
+        else {
+            return;
+        };
+        if let Some(mode) = gamemode {
+            let current = self.players.get(&addr)
+                .map(|p| p.state.gamemode);
+            if current != Some(mode) {
+                self.set_gamemode(addr, mode);
+            }
+        }
+        if let Some(player) = self.players.get(&addr) {
+            player.send_packet(
+                set_difficulty_packet(difficulty as u64));
+        }
+    }
+
+    /// Load autoload worlds at startup; returns the names
+    /// actually loaded (for world.load events after plugin
+    /// load). A failure leaves that world unloaded and
+    /// logged, never a dead server.
+    fn multiworld_autoload(&mut self) -> Vec<String> {
+        let names = self.multiworld.lock().unwrap()
+            .autoload_names();
+        let mut loaded = Vec::new();
+        for name in names {
+            let result = self.multiworld.lock().unwrap()
+                .load(&name);
+            match result {
+                Ok(_) => loaded.push(name),
+                Err(e) => log_line(format!(
+                    "[multiworld] [!] autoload of {name:?} \
+                     failed: {e}")),
+            }
+        }
+        loaded
+    }
+
+    fn fire_multiworld_load_event(
+        &mut self,
+        name: &str,
+        source: &str,
+    ) {
+        let doc = {
+            let mw = self.multiworld.lock().unwrap();
+            mw.world_json(name, 0)
+        };
+        let Some(doc) = doc else { return };
+        self.fire_plugin_after("world.load", json!({
+            "world": name,
+            "dimension": doc["generator"].as_str()
+                .and_then(MwGenerator::parse)
+                .map(|g| g.dimension()).unwrap_or(0),
+            "seed": doc["seed"],
+            "generator": doc["generator"],
+            "main": false,
+            "source": source,
+        }));
+    }
+
+    /// Cross-world teleport (worlds.teleport apply +
+    /// force-unload evacuation). Auto-loads the target
+    /// world (world.load after fires), fills missing
+    /// coordinates from its spawn, resends chunks through
+    /// the dimension-change stagger sequence even when
+    /// the dimension number is unchanged (the client must
+    /// drop the old world's chunks), then applies the
+    /// target world's gamemode/difficulty.
+    fn teleport_to_world(
+        &mut self,
+        addr: SocketAddr,
+        world_name: &str,
+        coords: (Option<f64>, Option<f64>, Option<f64>),
+    ) -> Result<(), String> {
+        if !self.players.contains_key(&addr) {
+            return Err("player not online".into());
+        }
+        // Auto-load an extra target world.
+        let needs_load = {
+            let mw = self.multiworld.lock().unwrap();
+            !mw.is_main(world_name)
+                && mw.settings(world_name).is_some()
+                && !mw.is_loaded(world_name)
+        };
+        if needs_load {
+            self.multiworld.lock().unwrap()
+                .load(world_name)?;
+            self.fire_multiworld_load_event(
+                world_name, "teleport");
+        }
+        let Some((_, _, _, spawn, dimension)) =
+            self.world_entry_settings(world_name)
+        else {
+            return Err(format!("not_found: world {world_name:?}"));
+        };
+        let position: Vec3 = (
+            coords.0.unwrap_or(spawn[0]) as f32,
+            coords.1.unwrap_or(spawn[1]) as f32,
+            coords.2.unwrap_or(spawn[2]) as f32,
+        );
+        let (from_world, from_dim) = self.players.get(&addr)
+            .map(|p| (p.world.clone(), p.dimension))
+            .unwrap_or_default();
+        if from_world == world_name && from_dim == dimension {
+            self.teleport(addr, position, None, None);
+            self.apply_world_entry_settings(addr);
+            return Ok(());
+        }
+        // Point the player at the target world BEFORE the
+        // change sequence so its chunk queue streams from
+        // the target World.
+        if let Some(player) = self.players.get_mut(&addr) {
+            player.world = world_name.to_string();
+        }
+        self.change_dimension_inner(
+            addr, dimension, position, false, None, None, 0,
+            true, &from_world);
+        self.apply_world_entry_settings(addr);
+        if from_dim == dimension {
+            // Same dimension number: the snapshot diff
+            // cannot see this hop, so fire the after phase
+            // here with the world fields. Dimension-changing
+            // hops keep the existing snapshot after (its
+            // player record carries the new world).
+            self.fire_plugin_after(
+                "player.dimension_change", json!({
+                    "player": self.plugin_player_json(addr),
+                    "from_world": from_world,
+                    "to_world": world_name,
+                    "from_dimension": from_dim,
+                    "to_dimension": dimension,
+                    "position": {"x": position.0,
+                                 "y": position.1,
+                                 "z": position.2},
+                }));
+        }
+        Ok(())
+    }
+
+    /// Force-unload apply: occupants return to the main
+    /// world spawn, then the world unloads and
+    /// world.unload after fires. No-op (logged) when the
+    /// world vanished or is already unloaded.
+    fn force_unload_world(&mut self, name: &str) {
+        let occupants: Vec<SocketAddr> = self.players.values()
+            .filter(|p| p.world == name)
+            .map(|p| p.addr).collect();
+        let main = self.main_world_name();
+        for addr in occupants {
+            if let Err(e) = self.teleport_to_world(
+                addr, &main, (None, None, None))
+            {
+                log_line(format!(
+                    "[multiworld] [!] evacuating player from \
+                     {name:?} failed: {e}"));
+            }
+        }
+        let result = self.multiworld.lock().unwrap()
+            .unload(name);
+        match result {
+            Ok(()) => self.fire_plugin_after(
+                "world.unload", json!({
+                    "world": name, "players": 0,
+                    "force": true, "main": false,
+                    "source": "force_unload",
+                })),
+            Err(e) => log_line(format!(
+                "[multiworld] force-unload of {name:?} \
+                 skipped: {e}")),
         }
     }
 
@@ -11838,7 +12212,7 @@ impl Game {
                 player.runtime_id(), &armor),
              player.dimension)
         };
-        self.broadcast(packet, Some(addr), Some(dim));
+        self.broadcast_from_player(addr, packet, dim);
     }
 
     /// BH wave2 (EVENT_WIRING wake up + player.bed_leave):
@@ -14071,6 +14445,10 @@ impl Game {
     /// records, legacy structure mobs, block edits/biomes and
     /// persisted entities. Online players are saved too.
     fn write_snapshot(&mut self, reason: &str) {
+        // Multiworld: extra worlds' block edits persist in
+        // the same save funnel (autosave/shutdown/save-all)
+        // into worlds/<name>/block-edits.txt.
+        self.multiworld.lock().unwrap().save_all_edits();
         // Autosave while the previous snapshot is still
         // writing: skip BEFORE building anything. This
         // check used to sit after the whole encode
@@ -14411,10 +14789,18 @@ impl Game {
     }
 
     fn run(&mut self, game_rx: flume::Receiver<GameMsg>) {
+        // Multiworld autoload: build autoload worlds now
+        // (before plugins load, so worlds.list is complete
+        // in on_enable); their world.load events fire
+        // right after load_all, when listeners exist.
+        let autoloaded = self.multiworld_autoload();
         self.plugin_snapshot();
         self.plugin_world_snapshot();
         self.plugins.load_all();
         self.refresh_plugins_any();
+        for name in &autoloaded {
+            self.fire_multiworld_load_event(name, "autoload");
+        }
         self.apply_plugin_actions();
         // RandomSequences SavedData restore (before first tick /
         // any /random draw); absent file = fresh defaults.
@@ -14554,6 +14940,7 @@ impl Game {
                     outbound,
                 );
                 player.outbound_queued_bytes = queued_bytes;
+                player.world = self.main_world_name();
                 self.players.insert(addr, player);
                 self.player_session_gen.insert(addr, session_gen);
             }
@@ -14755,10 +15142,32 @@ impl Game {
 
     /// Send to spawned sessions; `dimension` restricts to that
     /// dimension (chat/global pass None). Python `broadcast`.
+    /// Dimension-filtered broadcast is a MAIN-world
+    /// broadcast: the systems that use it (entities,
+    /// sounds, level events) live in the main world, and
+    /// an extra-world player in the same dimension number
+    /// must not receive their packets. Player-originated
+    /// packets use `broadcast_from_player`; global
+    /// (dimension None) broadcasts reach every world.
     fn broadcast(&self, packet: Vec<u8>, exclude: Option<SocketAddr>, dimension: Option<i32>) {
+        self.broadcast_in(
+            &self.main_world.clone(), packet, exclude,
+            dimension);
+    }
+
+    fn broadcast_in(
+        &self,
+        world: &str,
+        packet: Vec<u8>,
+        exclude: Option<SocketAddr>,
+        dimension: Option<i32>,
+    ) {
         let packet: SharedPacket = Arc::from(packet);
         for player in self.players.values() {
             if Some(player.addr) == exclude || !player.spawned {
+                continue;
+            }
+            if dimension.is_some() && player.world != world {
                 continue;
             }
             if let Some(dim) = dimension {
@@ -14768,6 +15177,20 @@ impl Game {
             }
             player.send_packet_shared(packet.clone());
         }
+    }
+
+    /// Player-originated dimension broadcast: reaches the
+    /// players who share the sender's world + dimension.
+    fn broadcast_from_player(
+        &self,
+        addr: SocketAddr,
+        packet: Vec<u8>,
+        dimension: i32,
+    ) {
+        let world = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
+        self.broadcast_in(
+            &world, packet, Some(addr), Some(dimension));
     }
 
     /// LevelEvent broadcast: the audience rule is owned by
@@ -14794,6 +15217,23 @@ impl Game {
         );
     }
 
+    fn broadcast_level_event_in(
+        &self,
+        world_name: &str,
+        event: i64,
+        pos: (f32, f32, f32),
+        data: i64,
+        acting: Option<SocketAddr>,
+        dimension: i32,
+    ) {
+        self.broadcast_in(
+            world_name,
+            level_event_packet(event, pos, data),
+            velors_gameplay::lan::level_event_exclude(event, acting, false),
+            Some(dimension),
+        );
+    }
+
     /// LevelSoundEvent to everyone spawned in the dimension,
     /// acting player included (PocketMine addSound sends to
     /// chunk viewers, breaker/placer among them). Extra data
@@ -14814,10 +15254,25 @@ impl Game {
     }
 
     fn broadcast_batch(&self, packets: Vec<Vec<u8>>, exclude: Option<SocketAddr>, dimension: Option<i32>) {
+        self.broadcast_batch_in(
+            &self.main_world.clone(), packets, exclude,
+            dimension);
+    }
+
+    fn broadcast_batch_in(
+        &self,
+        world: &str,
+        packets: Vec<Vec<u8>>,
+        exclude: Option<SocketAddr>,
+        dimension: Option<i32>,
+    ) {
         let packets: Vec<SharedPacket> =
             packets.into_iter().map(Arc::from).collect();
         for player in self.players.values() {
             if Some(player.addr) == exclude || !player.spawned {
+                continue;
+            }
+            if dimension.is_some() && player.world != world {
                 continue;
             }
             if let Some(dim) = dimension {
@@ -14886,7 +15341,7 @@ impl Game {
             player.sync_state();
             (move_actor_absolute_packet(&player.state), player.dimension)
         };
-        self.broadcast(packet, Some(addr), Some(dim));
+        self.broadcast_from_player(addr, packet, dim);
     }
 
     /// Flush this tick's coalesced movement: build each
@@ -14904,7 +15359,8 @@ impl Game {
             return;
         }
         let dirty = self.movement_coalescer.take();
-        let mut actors: Vec<(SocketAddr, i32, SharedPacket)> =
+        let mut actors: Vec<(
+            SocketAddr, i32, String, SharedPacket)> =
             Vec::with_capacity(dirty.len());
         for addr in dirty {
             let Some(player) = self.players.get_mut(&addr) else {
@@ -14920,17 +15376,19 @@ impl Game {
             actors.push((
                 addr,
                 player.dimension,
+                player.world.clone(),
                 Arc::from(move_actor_absolute_packet(&player.state)),
             ));
         }
         if actors.is_empty() {
             return;
         }
-        let recipients: Vec<(SocketAddr, i32, bool)> = self
-            .players
-            .values()
-            .map(|p| (p.addr, p.dimension, p.spawned))
-            .collect();
+        let recipients: Vec<(SocketAddr, i32, String, bool)> =
+            self.players
+                .values()
+                .map(|p| (p.addr, p.dimension,
+                          p.world.clone(), p.spawned))
+                .collect();
         for (addr, packets) in movement_batches(&actors, &recipients) {
             if let Some(player) = self.players.get(&addr) {
                 player.send_batch_shared(packets);
@@ -15960,7 +16418,12 @@ impl Game {
         }
         let keys: Vec<(i32, i32, i32)> =
             coords.iter().map(|&(cx, cz)| (dim, cx, cz)).collect();
-        let packets = self.world.chunk_packets_parallel(&keys);
+        // Multiworld: stream from the player's own world.
+        let world = self.world_for(addr);
+        let in_main = self.players.get(&addr)
+            .map(|p| self.is_main_world(&p.world))
+            .unwrap_or(true);
+        let packets = world.chunk_packets_parallel(&keys);
         let sent = packets.len();
         // Materialise structure records/block entities and send
         // BlockActorData right after each LevelChunk (0.7.0), so
@@ -15974,8 +16437,12 @@ impl Game {
         let mut batches: Vec<Vec<SharedPacket>> = Vec::new();
         for (i, &(d, cx, cz)) in keys.iter().enumerate() {
             let mut batch = vec![packets[i].clone()];
-            batch.extend(self.materialise_chunk(d, cx, cz)
-                .into_iter().map(Arc::from));
+            // Structure/entity materialisation is main-world
+            // only; extra worlds stream terrain + edits.
+            if in_main {
+                batch.extend(self.materialise_chunk(d, cx, cz)
+                    .into_iter().map(Arc::from));
+            }
             batches.push(batch);
         }
         if let Some(player) = self.players.get(&addr) {
@@ -16026,8 +16493,11 @@ impl Game {
             self.queue_chunks(addr, false);
         }
         let addrs: Vec<SocketAddr> = self.players.keys().copied().collect();
-        let mut work: Vec<(SocketAddr,
-                           std::collections::VecDeque<(i32, i32, i32)>)> =
+        // (addr, player's world, is-main, queued chunk keys):
+        // chunk streaming routes by the player's world.
+        let mut work: Vec<(
+            SocketAddr, Arc<World>, bool,
+            std::collections::VecDeque<(i32, i32, i32)>)> =
             Vec::new();
         for addr in addrs {
             let Some(player) = self.players.get_mut(&addr) else {
@@ -16058,7 +16528,11 @@ impl Game {
                 }
             }
             if !keys.is_empty() {
-                work.push((addr, keys));
+                let world = self.world_for(addr);
+                let in_main = self.players.get(&addr)
+                    .map(|p| self.is_main_world(&p.world))
+                    .unwrap_or(true);
+                work.push((addr, world, in_main, keys));
             }
         }
         if work.is_empty() {
@@ -16077,37 +16551,67 @@ impl Game {
         {
             static PREFETCHING: AtomicBool = AtomicBool::new(false);
             if !PREFETCHING.swap(true, Ordering::SeqCst) {
-                let mut keys: Vec<(i32, i32, i32)> = Vec::new();
-                let mut seen: HashSet<(i32, i32, i32)> = HashSet::new();
+                // Prefetch set grouped by world (multiworld:
+                // each player's queue warms its own World).
+                let cap = if cfg!(target_os = "android") {
+                    24
+                } else {
+                    48
+                };
+                let mut groups: Vec<(
+                    Arc<World>, Vec<(i32, i32, i32)>)> = Vec::new();
+                let mut seen: HashSet<(
+                    usize, i32, i32, i32)> = HashSet::new();
+                let mut total = 0usize;
+                fn push_key(
+                    groups: &mut Vec<(
+                        Arc<World>, Vec<(i32, i32, i32)>)>,
+                    seen: &mut HashSet<(usize, i32, i32, i32)>,
+                    total: &mut usize,
+                    world: &Arc<World>,
+                    key: (i32, i32, i32),
+                ) {
+                    let id = Arc::as_ptr(world) as usize;
+                    if seen.insert((id, key.0, key.1, key.2)) {
+                        match groups.iter_mut().find(|(w, _)| {
+                            Arc::ptr_eq(w, world)
+                        }) {
+                            Some((_, keys)) => keys.push(key),
+                            None => groups.push((
+                                world.clone(), vec![key])),
+                        }
+                        *total += 1;
+                    }
+                }
                 // 072-perf: this tick's misses prefetch first.
-                for (_, work_keys) in work.iter() {
+                for (_, world, _, work_keys) in work.iter() {
                     for &key in work_keys.iter() {
-                        if self.world.chunk_packet_cached(
+                        if world.chunk_packet_cached(
                             key.0, key.1, key.2).is_none()
-                            && seen.insert(key)
                         {
-                            keys.push(key);
+                            push_key(&mut groups, &mut seen, &mut total, world, key);
                         }
                     }
                 }
                 for player in self.players.values() {
-                    for &(cx, cz) in player.chunk_queue.iter() {
-                        let key = (player.dimension, cx, cz);
-                        if seen.insert(key) {
-                            keys.push(key);
-                            if keys.len() >= if cfg!(target_os = "android") { 24 } else { 48 } {
-                                break;
-                            }
-                        }
-                    }
-                    if keys.len() >= if cfg!(target_os = "android") { 24 } else { 48 } {
+                    if total >= cap {
                         break;
                     }
+                    let world = self.world_arc_for_name(
+                        &player.world);
+                    for &(cx, cz) in player.chunk_queue.iter() {
+                        push_key(
+                            &mut groups, &mut seen, &mut total,
+                            &world,
+                            (player.dimension, cx, cz));
+                        if total >= cap {
+                            break;
+                        }
+                    }
                 }
-                if keys.is_empty() {
+                if groups.is_empty() {
                     PREFETCHING.store(false, Ordering::SeqCst);
                 } else {
-                    let world = self.world.clone();
                     let spawned = std::thread::Builder::new()
                         .name("velors-chunk-prefetch".into())
                         .spawn(move || {
@@ -16120,10 +16624,12 @@ impl Game {
                             }
                             let _guard = Guard;
                             // No batch barrier (see warmup):
-                            // one work-stolen sweep over the
-                            // bounded prefetch set.
-                            let _ =
-                                world.chunk_packets_parallel(&keys);
+                            // one work-stolen sweep per world
+                            // over the bounded prefetch set.
+                            for (world, keys) in &groups {
+                                let _ = world
+                                    .chunk_packets_parallel(keys);
+                            }
                         });
                     if spawned.is_err() {
                         PREFETCHING.store(false, Ordering::SeqCst);
@@ -16147,13 +16653,13 @@ impl Game {
         let mut first_slice = true;
         loop {
             let mut progressed = false;
-            for (addr, keys) in work.iter_mut() {
+            for (addr, world, in_main, keys) in work.iter_mut() {
                 if keys.is_empty() {
                     continue;
                 }
                 if !first_slice && started.elapsed() >= time_budget {
                     // Defer everything left to the next tick.
-                    for (addr, keys) in work.iter_mut() {
+                    for (addr, _, _, keys) in work.iter_mut() {
                         if let Some(player) =
                             self.players.get_mut(addr)
                         {
@@ -16180,7 +16686,7 @@ impl Game {
                         .percentile_ms(0.95),
                     self.total_ticks);
                 let cached: Vec<bool> = keys.iter().map(|&(d, cx, cz)| {
-                    self.world.chunk_packet_cached(d, cx, cz)
+                    world.chunk_packet_cached(d, cx, cz)
                         .is_some()
                 }).collect();
                 let plan = crate::perf::plan_chunk_flush(
@@ -16208,13 +16714,15 @@ impl Game {
                 let mut deferred: Vec<(i32, i32, i32)> = Vec::new();
                 for (i, &(d, cx, cz)) in keys.iter().enumerate() {
                     if send_set.contains(&i) {
-                        if let Some(packet) = self.world
+                        if let Some(packet) = world
                             .chunk_packet_cached(d, cx, cz)
                         {
                             let mut batch = vec![packet];
-                            batch.extend(
-                                self.materialise_chunk(d, cx, cz)
-                                    .into_iter().map(Arc::from));
+                            if *in_main {
+                                batch.extend(
+                                    self.materialise_chunk(d, cx, cz)
+                                        .into_iter().map(Arc::from));
+                            }
                             batches.push(batch);
                         } else {
                             deferred.push((d, cx, cz));
@@ -17772,11 +18280,16 @@ impl Game {
             let pkt = player_skin_packet(&player.state);
             player.send_packet(pkt);
         }
-        // Existing players <-> newcomer see each other (same dimension).
+        // Existing players <-> newcomer see each other
+        // (same world + dimension; multiworld isolation).
+        let newcomer_world = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let others: Vec<SocketAddr> = self
             .players
             .values()
-            .filter(|p| p.addr != addr && p.initialized && p.dimension == dim)
+            .filter(|p| p.addr != addr && p.initialized
+                && p.dimension == dim
+                && p.world == newcomer_world)
             .map(|p| p.addr)
             .collect();
         for other_addr in others {
@@ -17795,12 +18308,19 @@ impl Game {
                 player.send_batch(other_packets);
             }
         }
-        // Item entities + mobs in this dimension.
-        let item_packets: Vec<Vec<u8>> = self.dims[dim_idx(dim)]
-            .items
-            .iter()
-            .map(|e| add_item_actor_packet(&e.item_actor_state()))
-            .collect();
+        // Item entities + mobs in this dimension (main
+        // world only; extra worlds have no entity store).
+        let item_packets: Vec<Vec<u8>> =
+            if self.is_main_world(&newcomer_world) {
+                self.dims[dim_idx(dim)]
+                    .items
+                    .iter()
+                    .map(|e| add_item_actor_packet(
+                        &e.item_actor_state()))
+                    .collect()
+            } else {
+                Vec::new()
+            };
         if !item_packets.is_empty() {
             if let Some(player) = self.players.get(&addr) {
                 player.send_batch(item_packets);
@@ -17879,7 +18399,7 @@ impl Game {
             player.sync_state();
             (geyser_mob_equipment_packet(&player.state), player.dimension)
         };
-        self.broadcast(packet, Some(addr), Some(dim));
+        self.broadcast_from_player(addr, packet, dim);
         if old_slot != slot {
             self.fire_plugin_after(
                 "player.held_item_change", json!({
@@ -18242,7 +18762,7 @@ impl Game {
         if let Some(player) = self.players.get(&addr) {
             player.send_batch(packets);
         }
-        self.broadcast(meta, Some(addr), Some(dim));
+        self.broadcast_from_player(addr, meta, dim);
         self.fire_next_wave_after("player.flight_toggle", json!({
             "player": self.plugin_player_json(addr),
             "flying": flying,
@@ -18459,7 +18979,7 @@ impl Game {
                     player.dimension,
                 )
             };
-            self.broadcast(meta, Some(addr), Some(dim));
+            self.broadcast_from_player(addr, meta, dim);
         }
 
         // Riding a boat/minecart: capture steering input, sneak
@@ -18550,7 +19070,7 @@ impl Game {
                           p.state.velocity))
                 .unwrap_or((true, 0.0, false, 0.0,
                             (0.0, 0.0, 0.0)));
-        let world = self.world.clone();
+        let world = self.world_for(addr);
         let mut correction = false;
         {
             let Some(player) = self.players.get_mut(&addr) else {
@@ -18924,7 +19444,7 @@ impl Game {
         if let Some(player) = self.players.get(&addr) {
             player.send_batch(packets);
         }
-        self.broadcast(equipment, Some(addr), Some(dim));
+        self.broadcast_from_player(addr, equipment, dim);
         // BH wave2 EVENT_WIRING armor equip/swap +
         // inventory.armor_change after: broadcast
         // MobArmorEquipment to seers only on change.
@@ -19183,7 +19703,7 @@ impl Game {
             player.sync_state();
             (geyser_mob_equipment_packet(&player.state), player.dimension)
         };
-        self.broadcast(equipment, Some(addr), Some(dim));
+        self.broadcast_from_player(addr, equipment, dim);
         if container_touched {
             // Refresh contents + result preview for the viewer and
             // any other viewers of the same container.
@@ -19655,6 +20175,10 @@ impl Game {
     }
 
     fn handle_block_pick(&mut self, addr: SocketAddr, pos: BlockPos) {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         if self.players.get(&addr).map(|p| {
             !inventory::gameplay::gamemode_rules(p.state.gamemode).can_pick_block
                 || p.dead
@@ -19662,7 +20186,7 @@ impl Game {
             return;
         }
         let dim = self.players.get(&addr).map(|p| p.dimension).unwrap_or(0);
-        let block_name = self.world.block_name(pos.0, pos.1, pos.2, dim);
+        let block_name = world.block_name(pos.0, pos.1, pos.2, dim);
         let picked = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -20416,6 +20940,16 @@ impl Game {
         dim: i32,
         kind: ContainerKind,
     ) -> bool {
+        // Containers/block entities live in the main world
+        // only; never open the main chest at these
+        // coordinates for an extra-world player.
+        if self.players.get(&addr)
+            .map(|p| !self.is_main_world(&p.world))
+            .unwrap_or(false)
+        {
+            self.resync_blocks(addr, pos);
+            return false;
+        }
         let cpos = containers::BlockPos::new(dim, pos.0, pos.1, pos.2);
         let (pending_close, current) = match self.players.get(&addr) {
             Some(p) => (p.pending_close_window_id.is_some(),
@@ -25677,6 +26211,25 @@ impl Game {
         dim: i32,
         new_name: &str,
     ) {
+        let main = self.main_world.clone();
+        self.on_block_replaced_in(&main, pos, dim, new_name);
+    }
+
+    /// Container-content drops + painting pops are
+    /// main-world stores; in an extra world this is a
+    /// no-op (containers/entities are not routed there),
+    /// so an extra-world edit can never drop the main
+    /// world's chest at the same coordinates.
+    fn on_block_replaced_in(
+        &mut self,
+        world_name: &str,
+        pos: BlockPos,
+        dim: i32,
+        new_name: &str,
+    ) {
+        if !self.is_main_world(world_name) {
+            return;
+        }
         let old_name =
             self.world.block_name(pos.0, pos.1, pos.2, dim);
         if old_name == new_name {
@@ -25811,6 +26364,7 @@ impl Game {
     /// placement fails instead of spawning a fallback.
     fn pick_painting_motive(
         &self,
+        world: &Arc<World>,
         pos: BlockPos,
         face: i32,
         dim: i32,
@@ -25823,7 +26377,7 @@ impl Game {
         let variants = paintings::bedrock_variants();
         let solid = |x: i32, y: i32, z: i32| {
             entities::is_solid_block_name(
-                &self.world.block_name(x, y, z, dim))
+                &world.block_name(x, y, z, dim))
         };
         // Existing hanging entities as blocker bounds, for
         // the survives overlap check: paintings at their real
@@ -26001,6 +26555,10 @@ impl Game {
     /// extinguish in water / rain (sky-exposed) / fire
     /// resistance, ignite standing in lava or fire blocks.
     fn tick_player_fire(&mut self, addr: SocketAddr) {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let (pos, dim, gamemode, dead, spawned, fire_resistant) = {
             let Some(player) = self.players.get(&addr) else {
                 return;
@@ -26030,7 +26588,7 @@ impl Game {
             pos.2.floor() as i32,
         );
         let block_at = |dy: i32| {
-            self.world.block_name(feet.0, feet.1 + dy, feet.2, dim)
+            world.block_name(feet.0, feet.1 + dy, feet.2, dim)
         };
         let in_water = [block_at(0), block_at(1)].iter().any(|n| {
             matches!(
@@ -26052,7 +26610,7 @@ impl Game {
         // biome dryness is not tracked, honest simplification).
         let in_rain = dim == 0
             && matches!(self.weather.as_str(), "rain" | "thunder")
-            && self.world.surface_height(feet.0, feet.2, dim)
+            && world.surface_height(feet.0, feet.2, dim)
                 <= feet.1;
         if in_water || in_rain || fire_resistant
             || matches!(gamemode, 1 | 3)
@@ -27545,6 +28103,10 @@ fn break_time_seconds(block_name: &str, held: Option<&str>) -> f64 {
 
 impl Game {
     fn can_interact(&self, addr: SocketAddr, pos: BlockPos) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let Some(player) = self.players.get(&addr) else {
             return false;
         };
@@ -27559,7 +28121,7 @@ impl Game {
             }
         }
         // Command blocks: operators only, and only when enabled.
-        let block = self.world.block_name(
+        let block = world.block_name(
             pos.0, pos.1, pos.2, player.dimension);
         if block.contains("command_block")
             && (!cfg.command_blocks_enabled || !player.state.op) {
@@ -27576,6 +28138,10 @@ impl Game {
     }
 
     fn resync_blocks(&self, addr: SocketAddr, pos: BlockPos) {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let Some(player) = self.players.get(&addr) else {
             return;
         };
@@ -27592,26 +28158,41 @@ impl Game {
         .iter()
         .map(|(dx, dy, dz)| {
             let (x, y, z) = (pos.0 + dx, pos.1 + dy, pos.2 + dz);
-            update_block_packet(x, y, z, self.world.block_runtime(x, y, z, dim))
+            update_block_packet(x, y, z, world.block_runtime(x, y, z, dim))
         })
         .collect();
         player.send_batch(packets);
     }
 
     fn broadcast_block_update(&self, pos: BlockPos, dim: i32) {
+        self.broadcast_block_update_in(
+            &self.main_world.clone(), &self.world.clone(),
+            pos, dim);
+    }
+
+    /// Block-update broadcast inside one world: coalesced
+    /// per (world, dim, pos) and flushed only to players
+    /// in that world (see flush_block_updates).
+    fn broadcast_block_update_in(
+        &self,
+        world_name: &str,
+        world: &Arc<World>,
+        pos: BlockPos,
+        dim: i32,
+    ) {
         // Coalesce into the per-tick flush (see
         // pending_block_updates). Cached-only runtime: an
         // unloaded chunk's change needs no packet (the
         // LevelChunk will carry the latest state when it
         // streams) and must not generate synchronously.
-        let Some(runtime) = self.world.block_runtime_if_cached(
+        let Some(runtime) = world.block_runtime_if_cached(
             pos.0, pos.1, pos.2, dim)
         else {
             return;
         };
         self.pending_block_updates
             .borrow_mut()
-            .insert((dim, pos), runtime);
+            .insert((world_name.to_string(), dim, pos), runtime);
     }
 
     /// Flush coalesced block updates: one batch per spawned
@@ -27621,7 +28202,7 @@ impl Game {
     /// packet drains, so a player's own edit still echoes
     /// within the same tick window.
     fn flush_block_updates(&self) {
-        let updates: Vec<((i32, BlockPos), i32)> = {
+        let updates: Vec<((String, i32, BlockPos), i32)> = {
             let mut map = self.pending_block_updates.borrow_mut();
             if map.is_empty() {
                 return;
@@ -27637,14 +28218,15 @@ impl Game {
             }
             let packets: Vec<Vec<u8>> = updates
                 .iter()
-                .filter(|((dim, pos), _)| {
-                    *dim == player.dimension
+                .filter(|((world, dim, pos), _)| {
+                    *world == player.world
+                        && *dim == player.dimension
                         && player.sent_chunks.contains(&(
                             pos.0.div_euclid(16),
                             pos.2.div_euclid(16),
                         ))
                 })
-                .map(|((_, pos), runtime)| {
+                .map(|((_, _, pos), runtime)| {
                     update_block_packet(
                         pos.0, pos.1, pos.2, *runtime)
                 })
@@ -27658,6 +28240,22 @@ impl Game {
     fn set_block_broadcast(&self, pos: BlockPos, dim: i32, name: &str, runtime: i32) {
         self.world.set_block(pos.0, pos.1, pos.2, dim, name, runtime);
         self.broadcast_block_update(pos, dim);
+    }
+
+    /// set_block_broadcast inside a named world (player
+    /// block writes route through this).
+    fn set_block_broadcast_in(
+        &self,
+        world_name: &str,
+        world: &Arc<World>,
+        pos: BlockPos,
+        dim: i32,
+        name: &str,
+        runtime: i32,
+    ) {
+        world.set_block(pos.0, pos.1, pos.2, dim, name, runtime);
+        self.broadcast_block_update_in(
+            world_name, world, pos, dim);
     }
 
     /// Send animations cue packets by audience
@@ -27748,7 +28346,7 @@ impl Game {
             .note_server_swing(self.total_ticks);
         // Exclude the swinger: the local client already
         // animates its own arm; echoing it double-swings.
-        self.broadcast(packet, Some(addr), Some(dim));
+        self.broadcast_from_player(addr, packet, dim);
     }
 
     /// 072-animations: pose-flag SetActorData to self + seers
@@ -27962,6 +28560,10 @@ impl Game {
     /// from `Player::mining_modifiers` and the held tool's
     /// `effective_tool_speed`. 0 = unbreakable, 1 = instant.
     fn break_speed(&self, addr: SocketAddr, block_name: &str) -> f64 {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let Some(player) = self.players.get(&addr) else {
             return 0.0;
         };
@@ -27986,7 +28588,7 @@ impl Game {
         let tool_speed =
             effective_tool_speed(block_name, held.as_deref());
         let p = player.state.position;
-        let eye = self.world.block_name(
+        let eye = world.block_name(
             p.0.floor() as i32,
             (p.1 + 1.62).floor() as i32,
             p.2.floor() as i32, player.dimension);
@@ -28003,6 +28605,10 @@ impl Game {
     }
 
     fn attack_block(&mut self, addr: SocketAddr, pos: BlockPos, face: i64) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let (mode, dim, dead) = {
             let Some(player) = self.players.get(&addr) else {
                 return false;
@@ -28012,7 +28618,7 @@ impl Game {
         if dead || !inventory::gameplay::gamemode_rules(mode).interact_block {
             return false;
         }
-        let (name, runtime) = self.world.block(pos.0, pos.1, pos.2, dim);
+        let (name, runtime) = world.block(pos.0, pos.1, pos.2, dim);
         if name == "minecraft:air" || !self.can_interact(addr, pos) {
             return false;
         }
@@ -28078,7 +28684,7 @@ impl Game {
             }));
         }
         if speed > 0.0 {
-            self.broadcast_level_event(LEVEL_EVENT_BLOCK_START_BREAK, (pos.0 as f32, pos.1 as f32, pos.2 as f32), (65535.0 * speed) as i64, Some(addr), dim);
+            self.broadcast_level_event_in(&world_name, LEVEL_EVENT_BLOCK_START_BREAK, (pos.0 as f32, pos.1 as f32, pos.2 as f32), (65535.0 * speed) as i64, Some(addr), dim);
         }
         true
     }
@@ -28105,6 +28711,10 @@ impl Game {
     }
 
     fn tick_block_breaking(&mut self, addr: SocketAddr) {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let (target, dim, expected_name, expected_runtime) = {
             let Some(player) = self.players.get(&addr) else {
                 return;
@@ -28119,7 +28729,7 @@ impl Game {
                 player.break_block_runtime,
             )
         };
-        let (name, runtime) = self.world.block(target.0, target.1, target.2, dim);
+        let (name, runtime) = world.block(target.0, target.1, target.2, dim);
         if Some(&name) != expected_name.as_ref() || Some(runtime) != expected_runtime {
             self.stop_break(addr, Some(target));
             return;
@@ -28149,7 +28759,7 @@ impl Game {
             )
         };
         if speed_changed {
-            self.broadcast_level_event(LEVEL_EVENT_BLOCK_BREAK_SPEED, (target.0 as f32, target.1 as f32, target.2 as f32), (65535.0 * speed) as i64, Some(addr), dim);
+            self.broadcast_level_event_in(&world_name, LEVEL_EVENT_BLOCK_BREAK_SPEED, (target.0 as f32, target.1 as f32, target.2 as f32), (65535.0 * speed) as i64, Some(addr), dim);
         }
         if progress >= 1.0 {
             self.break_block(addr, target);
@@ -28160,7 +28770,7 @@ impl Game {
             if data >= 1 << 31 {
                 data -= 1 << 32;
             }
-            self.broadcast_level_event(LEVEL_EVENT_PARTICLE_PUNCH_BLOCK, (target.0 as f32, target.1 as f32, target.2 as f32), data, Some(addr), dim);
+            self.broadcast_level_event_in(&world_name, LEVEL_EVENT_PARTICLE_PUNCH_BLOCK, (target.0 as f32, target.1 as f32, target.2 as f32), data, Some(addr), dim);
             // Digging sound: PocketMine sends BlockPunchSound
             // (LevelSoundEvent HIT, extra = block runtime)
             // alongside the punch particles every 5 ticks;
@@ -28176,13 +28786,17 @@ impl Game {
     }
 
     fn break_block(&mut self, addr: SocketAddr, pos: BlockPos) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let (mode, dim, dead) = {
             let Some(player) = self.players.get(&addr) else {
                 return false;
             };
             (player.state.gamemode, player.dimension, player.dead)
         };
-        let (name, runtime) = self.world.block(pos.0, pos.1, pos.2, dim);
+        let (name, runtime) = world.block(pos.0, pos.1, pos.2, dim);
         // Adventure CanDestroy from the held stack's component
         // NBT (velors-command item module, single owner).
         let held_components = velors_command::item::bedrock_stack_components(
@@ -28242,15 +28856,26 @@ impl Game {
         // theirs, per containers::break_block); viewers are closed.
         // Contents drop even in creative / doTileDrops=false, as in
         // vanilla; furnace stored XP pops out as orbs.
+        // Containers are a main-world store: breaking a
+        // chest in an extra world drops only the block,
+        // never the main world's contents at these coords.
+        let in_main = self.is_main_world(&world_name);
         let cpos = containers::BlockPos::new(dim, pos.0, pos.1, pos.2);
-        let viewers: Vec<SocketAddr> = self.open_containers.iter()
-            .filter(|(_, o)| o.pos == cpos)
-            .map(|(a, _)| *a)
-            .collect();
-        for viewer in viewers {
-            self.close_current_window(viewer);
+        if in_main {
+            let viewers: Vec<SocketAddr> =
+                self.open_containers.iter()
+                    .filter(|(_, o)| o.pos == cpos)
+                    .map(|(a, _)| *a)
+                    .collect();
+            for viewer in viewers {
+                self.close_current_window(viewer);
+            }
         }
-        let container_drops = self.containers.break_block(&cpos)
+        let container_drops = (if in_main {
+            self.containers.break_block(&cpos)
+        } else {
+            None
+        })
             .map(|(entity, drops)| {
                 // Shulker contents + the box's OWN identity
                 // travel with the dropped item: capture
@@ -28291,25 +28916,27 @@ impl Game {
         // becomes air: growth/state-gated drops read the
         // block that was broken, not the air replacing it
         // (the old growth read after this write saw air).
-        let broken_states = self.block_states_at(pos, dim);
-        self.set_block_broadcast(pos, dim, "minecraft:air", air_hash());
-        self.notify_block_changed(dim, pos);
+        let broken_states = self.block_states_at_in(&world, pos, dim);
+        self.set_block_broadcast_in(&world_name, &world, pos, dim, "minecraft:air", air_hash());
+        self.notify_block_changed_in(&world_name, dim, pos);
         // Sculk: broken listener leaves the index now;
         // the destroy vibration is blamed on the breaker.
-        if crate::live48::sculk::is_sensor(
+        if in_main && crate::live48::sculk::is_sensor(
                 name.rsplit(':').next().unwrap_or(&name))
             || crate::live48::sculk::is_shrieker(
                 name.rsplit(':').next().unwrap_or(&name))
         {
             self.block_tick.unregister_sculk_listener(dim, pos);
         }
-        if let Some((runtime, sneaking)) =
-            self.players.get(&addr)
-                .map(|p| (p.runtime_id(), p.state.sneaking))
-        {
-            self.queue_sculk_vibration(
-                dim, pos, VibrationSource::BlockDestroy,
-                Some(runtime as u64), sneaking);
+        if in_main {
+            if let Some((runtime, sneaking)) =
+                self.players.get(&addr)
+                    .map(|p| (p.runtime_id(), p.state.sneaking))
+            {
+                    self.queue_sculk_vibration(
+                    dim, pos, VibrationSource::BlockDestroy,
+                    Some(runtime as u64), sneaking);
+            }
         }
         // Entity gone: clear any trapped-chest source at
         // this cell (partner-half viewer case, see
@@ -28340,7 +28967,7 @@ impl Game {
                 self.register_dropped_side(&item, &side_tree);
                 self.shulker_contents
                     .insert(item.stack_id, encoded);
-                self.spawn_item_entity(
+                self.drop_for_player(addr, 
                     item,
                     [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
                      pos.2 as f64 + 0.5],
@@ -28373,32 +29000,35 @@ impl Game {
                     item
                 };
                 self.register_dropped_side(&item, &side_tree);
-                self.spawn_item_entity(
+                self.drop_for_player(addr, 
                     item,
                     [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
                      pos.2 as f64 + 0.5],
                     velocity, 10, dim);
             }
             if xp_stored >= 1.0 {
-                self.spawn_xp_orbs(
+                self.xp_for_player(addr, 
                     [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
                      pos.2 as f64 + 0.5],
                     xp_stored as i32, dim);
             }
         }
-        if name == "minecraft:obsidian" || name == "minecraft:portal" {
+        if in_main
+            && (name == "minecraft:obsidian"
+                || name == "minecraft:portal")
+        {
             for (dx, dy, dz) in FACE_OFFSETS {
                 let neighbour = (pos.0 + dx, pos.1 + dy, pos.2 + dz);
-                if self.world.block_name(neighbour.0, neighbour.1, neighbour.2, dim)
+                if world.block_name(neighbour.0, neighbour.1, neighbour.2, dim)
                     == "minecraft:portal"
                 {
                     self.extinguish_portal_at(dim, neighbour);
                 }
             }
         }
-        self.remove_block_partner(pos, &name, runtime, dim);
+        self.remove_block_partner(&world_name, &world, pos, &name, runtime, dim);
         let centre = (pos.0 as f32 + 0.5, pos.1 as f32 + 0.5, pos.2 as f32 + 0.5);
-        self.broadcast_level_event(LEVEL_EVENT_PARTICLE_DESTROY, centre, runtime as i64, Some(addr), dim);
+        self.broadcast_level_event_in(&world_name, LEVEL_EVENT_PARTICLE_DESTROY, centre, runtime as i64, Some(addr), dim);
         if mode == 0 && hardness > 0.0 {
             self.damage_held(addr, 1);
         }
@@ -28466,7 +29096,7 @@ impl Game {
             // Ore XP (0.7.0), not with silk touch.
             let xp = inventory::items::ore_xp(&name, silk, roll);
             if xp > 0 && tool_compatible(&name, held.as_deref()) {
-                self.spawn_xp_orbs(
+                self.xp_for_player(addr, 
                     [centre.0 as f64, centre.1 as f64, centre.2 as f64],
                     xp, dim);
             }
@@ -28516,7 +29146,7 @@ impl Game {
                     self.banner_patterns
                         .insert(item.stack_id, patterns);
                 }
-                self.spawn_item_entity(
+                self.drop_for_player(addr, 
                     item,
                     [centre.0 as f64, centre.1 as f64, centre.2 as f64],
                     velocity,
@@ -28540,7 +29170,7 @@ impl Game {
         true
     }
 
-    fn remove_block_partner(&mut self, pos: BlockPos, name: &str, runtime: i32, dim: i32) {
+    fn remove_block_partner(&mut self, world_name: &str, world: &Arc<World>, pos: BlockPos, name: &str, runtime: i32, dim: i32) {
         // Door/bed/tall-plant partner cell (no extra drop).
         let states = registry()
             .by_hash
@@ -28580,8 +29210,8 @@ impl Game {
             candidates.push((pos.0 + off.0, pos.1, pos.2 + off.2));
         }
         for cell in candidates {
-            if self.world.block_name(cell.0, cell.1, cell.2, dim) == name {
-                self.set_block_broadcast(cell, dim, "minecraft:air", air_hash());
+            if world.block_name(cell.0, cell.1, cell.2, dim) == name {
+                self.set_block_broadcast_in(&world_name, &world, cell, dim, "minecraft:air", air_hash());
             }
         }
     }
@@ -28649,7 +29279,16 @@ impl Game {
     fn block_states_at(&self, pos: BlockPos, dim: i32)
         -> Vec<(String, StateValue)>
     {
-        let runtime = self.world.block_runtime(pos.0, pos.1, pos.2, dim);
+        self.block_states_at_in(&self.world.clone(), pos, dim)
+    }
+
+    fn block_states_at_in(
+        &self,
+        world: &Arc<World>,
+        pos: BlockPos,
+        dim: i32,
+    ) -> Vec<(String, StateValue)> {
+        let runtime = world.block_runtime(pos.0, pos.1, pos.2, dim);
         registry().by_hash.get(&runtime)
             .and_then(|(n, i)| registry().block(n).map(|d| {
                 d.state_keys.iter().cloned()
@@ -28659,7 +29298,17 @@ impl Game {
     }
 
     fn state_int_at(&self, pos: BlockPos, dim: i32, key: &str) -> i64 {
-        self.block_states_at(pos, dim).iter()
+        self.state_int_at_in(&self.world.clone(), pos, dim, key)
+    }
+
+    fn state_int_at_in(
+        &self,
+        world: &Arc<World>,
+        pos: BlockPos,
+        dim: i32,
+        key: &str,
+    ) -> i64 {
+        self.block_states_at_in(world, pos, dim).iter()
             .find(|(k, _)| k == key)
             .map(|(_, v)| match v {
                 StateValue::Int(i) => *i,
@@ -28670,23 +29319,53 @@ impl Game {
 
     fn set_block_state_int(&mut self, pos: BlockPos, dim: i32,
                            key: &str, value: i64) -> bool {
-        let name = self.world.block_name(pos.0, pos.1, pos.2, dim);
-        let mut states = self.block_states_at(pos, dim);
+        let main = self.main_world.clone();
+        let world = self.world.clone();
+        self.set_block_state_int_in(
+            &main, &world, pos, dim, key, value)
+    }
+
+    fn set_block_state_int_in(
+        &mut self,
+        world_name: &str,
+        world: &Arc<World>,
+        pos: BlockPos,
+        dim: i32,
+        key: &str,
+        value: i64,
+    ) -> bool {
+        let name = world.block_name(pos.0, pos.1, pos.2, dim);
+        let mut states = self.block_states_at_in(world, pos, dim);
         if !states.iter().any(|(k, _)| k == key) {
             return false;
         }
         set_state(&mut states, key, StateValue::Int(value));
         let runtime = registry().runtime_id(&name, &states);
-        self.set_block_broadcast(pos, dim, &name, runtime);
-        self.notify_block_changed(dim, pos);
+        self.set_block_broadcast_in(
+            world_name, world, pos, dim, &name, runtime);
+        self.notify_block_changed_in(world_name, dim, pos);
         true
     }
 
     fn set_block_named(&mut self, pos: BlockPos, dim: i32, name: &str) {
-        let states = self.block_states_at(pos, dim);
+        let main = self.main_world.clone();
+        let world = self.world.clone();
+        self.set_block_named_in(&main, &world, pos, dim, name);
+    }
+
+    fn set_block_named_in(
+        &mut self,
+        world_name: &str,
+        world: &Arc<World>,
+        pos: BlockPos,
+        dim: i32,
+        name: &str,
+    ) {
+        let states = self.block_states_at_in(world, pos, dim);
         let runtime = registry().runtime_id(name, &states);
-        self.set_block_broadcast(pos, dim, name, runtime);
-        self.notify_block_changed(dim, pos);
+        self.set_block_broadcast_in(
+            world_name, world, pos, dim, name, runtime);
+        self.notify_block_changed_in(world_name, dim, pos);
     }
 
     fn send_text(&self, addr: SocketAddr, msg: &str) {
@@ -28751,6 +29430,20 @@ impl Game {
                 [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
                  pos.2 as f64 + 0.5],
                 [0.0, 0.1, 0.0], 10, dim);
+        }
+    }
+
+    /// Player-context block drop: main world item
+    /// entity, extra world straight to inventory (no
+    /// entity store there).
+    fn drop_at_block_for(&mut self, addr: SocketAddr,
+                         pos: BlockPos, dim: i32,
+                         name: &str, count: i32) {
+        if count > 0 {
+            self.drop_for_player(
+                addr, ItemStack::new(name, count, 0),
+                [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                 pos.2 as f64 + 0.5], [0.0, 0.1, 0.0], 10, dim);
         }
     }
 
@@ -29472,7 +30165,8 @@ impl Game {
                     == Some("bamboo")
                 {
                     if self.bonemeal_grow_column(
-                        p, dim, "bamboo")
+                        &self.main_world.clone(),
+                        &self.world.clone(), p, dim, "bamboo")
                     {
                         self.broadcast_level_event(crate::animations:: level_event:: PARTICLE_CROP_GROWTH, (p.0 as f32 + 0.5, p.1 as f32 + 0.5, p.2 as f32 + 0.5), 0, None, dim);
                     } else {
@@ -29541,6 +30235,8 @@ impl Game {
                         // spends, as before.
                         let applied = if success {
                             self.apply_bonemeal_action(
+                                &self.main_world.clone(),
+                                &self.world.clone(),
                                 p, dim, &clicked, action)
                         } else {
                             true
@@ -29972,7 +30668,14 @@ impl Game {
     /// Lever/button direct power: adjacent TNT primes even if
     /// the redstone recompute missed the rising edge (graphical
     /// QA: lever next to TNT did not prime).
-    fn prime_adjacent_tnt(&mut self, pos: BlockPos, dim: i32) {
+    fn prime_adjacent_tnt(
+        &mut self, world_name: &str, pos: BlockPos, dim: i32,
+    ) {
+        // Primed TNT is a main-world entity; extra worlds
+        // do not prime (explosions are not routed there).
+        if !self.is_main_world(world_name) {
+            return;
+        }
         for off in FACE_OFFSETS {
             let p = (pos.0 + off.0, pos.1 + off.1, pos.2 + off.2);
             if self.world.block_name(p.0, p.1, p.2, dim)
@@ -29989,6 +30692,10 @@ impl Game {
     fn try_hand_block(&mut self, addr: SocketAddr, pos: BlockPos,
                       dim: i32, clicked: &str,
                       held: Option<&str>, mode: i32) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         use inventory::items::{self, BlockInteract};
         let short = clicked.rsplit(':').next().unwrap_or(clicked);
         match items::block_interact(clicked) {
@@ -29997,21 +30704,21 @@ impl Game {
                     self.resync_blocks(addr, pos);
                     return true;
                 }
-                let now = self.state_int_at(pos, dim, "open_bit");
-                self.set_block_state_int(pos, dim, "open_bit", 1 - now);
+                let now = self.state_int_at_in(&world, pos, dim, "open_bit");
+                self.set_block_state_int_in(&world_name, &world, pos, dim, "open_bit", 1 - now);
                 if short.ends_with("_door") {
                     for dy in [1, -1] {
                         let p = (pos.0, pos.1 + dy, pos.2);
-                        if self.world.block_name(p.0, p.1, p.2, dim)
+                        if world.block_name(p.0, p.1, p.2, dim)
                             == clicked
                         {
-                            self.set_block_state_int(
+                            self.set_block_state_int_in(&world_name, &world, 
                                 p, dim, "open_bit", 1 - now);
                         }
                     }
                 }
                 // 072-animations door/trapdoor/gate feedback.
-                let runtime = self.world.block_runtime(
+                let runtime = world.block_runtime(
                     pos.0, pos.1, pos.2, dim);
                 self.broadcast(update_block_priority_packet(
                     pos.0, pos.1, pos.2, runtime), None, Some(dim));
@@ -30062,12 +30769,17 @@ impl Game {
                         if self.gamerule_bool(
                             "respawnblocksexplode", true)
                         {
-                            self.set_block_named(
+                            self.set_block_named_in(&world_name, &world,
                                 pos, dim, "minecraft:air");
+                            // Explosion entities/damage are
+                            // main-world only; in an extra
+                            // world the bed just breaks.
+                            if self.is_main_world(&world_name) {
                             self.explode(
                                 [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
                                  pos.2 as f64 + 0.5],
                                 5.0, dim, true, None);
+                            }
                         } else {
                             self.send_text(addr,
                                 "You can only sleep at night");
@@ -30212,7 +30924,7 @@ impl Game {
                     self.apply_block_effects(effects);
                     // 072: priority UpdateBlock so the client
                     // reconciles the lever pose same-frame.
-                    let runtime = self.world.block_runtime(
+                    let runtime = world.block_runtime(
                         pos.0, pos.1, pos.2, dim);
                     self.broadcast(update_block_priority_packet(
                         pos.0, pos.1, pos.2, runtime),
@@ -30222,14 +30934,14 @@ impl Game {
                         0.3, edge.click_pitch()),
                         None, Some(dim));
                     if edge.on {
-                        self.prime_adjacent_tnt(pos, dim);
+                        self.prime_adjacent_tnt(&world_name, pos, dim);
                     }
                     true
                 } else if short.ends_with("_button") {
-                    if self.state_int_at(
+                    if self.state_int_at_in(&world, 
                         pos, dim, "button_pressed_bit") == 0
                     {
-                        self.set_block_state_int(
+                        self.set_block_state_int_in(&world_name, &world, 
                             pos, dim, "button_pressed_bit", 1);
                         let pulse =
                             items::button_pulse_ticks(clicked) as u64;
@@ -30242,20 +30954,20 @@ impl Game {
                              pos.1 as f32 + 0.5,
                              pos.2 as f32 + 0.5), 0.3, 0.6),
                             None, Some(dim));
-                        self.prime_adjacent_tnt(pos, dim);
+                        self.prime_adjacent_tnt(&world_name, pos, dim);
                     }
                     true
                 } else if short.contains("repeater") {
-                    let cur = self.state_int_at(
+                    let cur = self.state_int_at_in(&world, 
                         pos, dim, "repeater_delay");
-                    self.set_block_state_int(pos, dim,
+                    self.set_block_state_int_in(&world_name, &world, pos, dim,
                         "repeater_delay", (cur + 1) % 4);
                     true
                 } else if short.contains("comparator") {
-                    let cur = self.state_int_at(
+                    let cur = self.state_int_at_in(&world, 
                         pos, dim, "output_subtract_bit");
                     let new_mode = 1 - cur;
-                    self.set_block_state_int(pos, dim,
+                    self.set_block_state_int_in(&world_name, &world, pos, dim,
                         "output_subtract_bit", new_mode);
                     // Velors comparator use: click at
                     // volume 0.3, pitch of the NEW mode
@@ -30338,6 +31050,10 @@ impl Game {
     fn try_hand_use_block(&mut self, addr: SocketAddr, pos: BlockPos,
                           dim: i32, clicked: &str,
                           held: Option<&str>, mode: i32) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         use inventory::items;
         let short = clicked.rsplit(':').next().unwrap_or(clicked);
         match short {
@@ -30366,11 +31082,11 @@ impl Game {
                 if mode == 0 && hunger >= 20.0 {
                     return true;
                 }
-                let bites = self.state_int_at(pos, dim, "bite_counter");
+                let bites = self.state_int_at_in(&world, pos, dim, "bite_counter");
                 if bites >= 6 {
-                    self.set_block_named(pos, dim, "minecraft:air");
+                    self.set_block_named_in(&world_name, &world, pos, dim, "minecraft:air");
                 } else {
-                    self.set_block_state_int(
+                    self.set_block_state_int_in(&world_name, &world, 
                         pos, dim, "bite_counter", bites + 1);
                 }
                 if let Some(player) = self.players.get_mut(&addr) {
@@ -30393,7 +31109,7 @@ impl Game {
                 // fill caps at 7, 8 is the scheduled ready flip,
                 // level 7 / non-compostable held is Pass (false,
                 // so placement against the composter proceeds).
-                let level = self.state_int_at(
+                let level = self.state_int_at_in(&world, 
                     pos, dim, "composter_fill_level") as i32;
                 let outcome = crate::block_tick::composter_use(
                     level,
@@ -30402,9 +31118,9 @@ impl Game {
                 match outcome {
                     crate::block_tick::ComposterUse::Pass => false,
                     crate::block_tick::ComposterUse::Extract => {
-                        self.set_block_state_int(
+                        self.set_block_state_int_in(&world_name, &world, 
                             pos, dim, "composter_fill_level", 0);
-                        self.drop_at_block(
+                        self.drop_at_block_for(addr,
                             pos, dim, "minecraft:bone_meal", 1);
                         self.broadcast(play_sound_packet(
                             "block.composter.empty",
@@ -30418,12 +31134,12 @@ impl Game {
                     } => {
                         // Gamemode-gated inside (creative free).
                         self.consume_one_held(addr);
-                        self.set_block_state_int(
+                        self.set_block_state_int_in(&world_name, &world, 
                             pos, dim, "composter_fill_level",
                             new_level as i64);
                         if let Some(data) = outcome.level_event_data()
                         {
-                            self.broadcast_level_event(1500, (pos.0 as f32 + 0.5, pos.1 as f32 + 0.5, pos.2 as f32 + 0.5), data as i64, Some(addr), dim);
+                            self.broadcast_level_event_in(&world_name, 1500, (pos.0 as f32 + 0.5, pos.1 as f32 + 0.5, pos.2 as f32 + 0.5), data as i64, Some(addr), dim);
                         }
                         if schedule_ready {
                             // No Velors bridge is attached in
@@ -30444,13 +31160,13 @@ impl Game {
             }
             "cauldron" => self.try_cauldron(addr, pos, dim, held),
             "beehive" | "bee_nest" => {
-                let honey = self.state_int_at(pos, dim, "honey_level");
+                let honey = self.state_int_at_in(&world, pos, dim, "honey_level");
                 if honey >= 5 {
                     match held {
                         Some("minecraft:glass_bottle") => {
                             self.replace_held(
                                 addr, "minecraft:honey_bottle", 0);
-                            self.set_block_state_int(
+                            self.set_block_state_int_in(&world_name, &world, 
                                 pos, dim, "honey_level", 0);
                         }
                         Some(h) if inventory::items::item_can_perform(h, "shears_harvest") => {
@@ -30463,13 +31179,13 @@ impl Game {
                                     clicked, honey as i32, held,
                                     self.total_ticks as i64);
                             for (item, count) in &drops {
-                                self.drop_at_block(
+                                self.drop_at_block_for(addr,
                                     pos, dim, item, *count);
                             }
                             if !drops.is_empty() {
                                 self.damage_held(addr, 1);
                             }
-                            self.set_block_state_int(
+                            self.set_block_state_int_in(&world_name, &world, 
                                 pos, dim, "honey_level", 0);
                         }
                         _ => {}
@@ -30516,7 +31232,7 @@ impl Game {
                     (Some(disc), _) => {
                         self.containers.get_mut(&cpos).unwrap()
                             .slots[0] = None;
-                        self.drop_at_block(pos, dim, &disc.name, 1);
+                        self.drop_at_block_for(addr, pos, dim, &disc.name, 1);
                         // Eject clears the playback source
                         // early (BH wave28 owed 7).
                         self.jukebox_playback_signal(cpos, None);
@@ -30534,32 +31250,32 @@ impl Game {
                 true
             }
             "sweet_berry_bush" => {
-                let growth = self.state_int_at(pos, dim, "growth");
+                let growth = self.state_int_at_in(&world, pos, dim, "growth");
                 if growth >= 2 {
                     let n = if growth >= 3 {
                         self.rng.randint(2, 3)
                     } else { 1 };
-                    self.drop_at_block(
+                    self.drop_at_block_for(addr,
                         pos, dim, "minecraft:sweet_berries", n);
-                    self.set_block_state_int(pos, dim, "growth", 1);
+                    self.set_block_state_int_in(&world_name, &world, pos, dim, "growth", 1);
                 }
                 true
             }
             "cocoa" => {
-                let age = self.state_int_at(pos, dim, "age");
+                let age = self.state_int_at_in(&world, pos, dim, "age");
                 if age >= 2 {
-                    self.drop_at_block(
+                    self.drop_at_block_for(addr,
                         pos, dim, "minecraft:cocoa_beans", 3);
-                    self.set_block_state_int(pos, dim, "age", 0);
+                    self.set_block_state_int_in(&world_name, &world, pos, dim, "age", 0);
                 }
                 true
             }
             "respawn_anchor" => {
-                let charge = self.state_int_at(
+                let charge = self.state_int_at_in(&world, 
                     pos, dim, "respawn_anchor_charge");
                 if held == Some("minecraft:glowstone") && charge < 4 {
                     self.consume_one_held(addr);
-                    self.set_block_state_int(pos, dim,
+                    self.set_block_state_int_in(&world_name, &world, pos, dim,
                         "respawn_anchor_charge", charge + 1);
                 } else if dim == 1 && charge > 0 {
                     if let Some(player) = self.players.get_mut(&addr) {
@@ -30573,20 +31289,24 @@ impl Game {
                 } else if dim != 1
                     && self.gamerule_bool("respawnblocksexplode", true)
                 {
-                    self.set_block_named(pos, dim, "minecraft:air");
-                    self.explode(
-                        [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
-                         pos.2 as f64 + 0.5], 5.0, dim, true, None);
+                    self.set_block_named_in(&world_name, &world, pos, dim, "minecraft:air");
+                    if self.is_main_world(&world_name) {
+                        self.explode(
+                            [pos.0 as f64 + 0.5,
+                             pos.1 as f64 + 0.5,
+                             pos.2 as f64 + 0.5],
+                            5.0, dim, true, None);
+                    }
                 }
                 true
             }
             "end_portal_frame" => {
                 if held == Some("minecraft:ender_eye")
                     && dimensions::end_portal_eye_insertable(
-                        self.state_int_at(
+                        self.state_int_at_in(&world, 
                             pos, dim, "end_portal_eye_bit") != 0)
                 {
-                    self.set_block_state_int(
+                    self.set_block_state_int_in(&world_name, &world, 
                         pos, dim, "end_portal_eye_bit", 1);
                     self.consume_one_held(addr);
                     // Activation check: a complete ring activates
@@ -30609,7 +31329,7 @@ impl Game {
                                     .block_name(cell.0, cell.1,
                                                 cell.2, dim)
                                     == "minecraft:end_portal_frame";
-                                let dir = self.block_states_at(
+                                let dir = self.block_states_at_in(&world, 
                                     cell, dim).into_iter()
                                     .find(|(k, _)| k
                                         == "minecraft:cardinal_direction")
@@ -30627,14 +31347,14 @@ impl Game {
                                         "west" => "west",
                                         _ => "",
                                     };
-                                let eye = self.state_int_at(
+                                let eye = self.state_int_at_in(&world, 
                                     cell, dim,
                                     "end_portal_eye_bit") != 0;
                                 ring[i] = (is_frame, dir, eye);
                             }
                             if let Some(cells) = dimensions::end_portal_activation_in_dimension(dim, centre, &ring) {
                                 for cell in cells {
-                                    self.set_block_named(
+                                    self.set_block_named_in(&world_name, &world, 
                                         cell, dim,
                                         "minecraft:end_portal");
                                 }
@@ -30667,7 +31387,7 @@ impl Game {
                 // try_item_on_block's DouseCampfire arm.
                 if inventory::items::item_can_perform(
                         held_name, "shovel_douse")
-                    && self.state_int_at(pos, dim, "extinguished") == 0
+                    && self.state_int_at_in(&world, pos, dim, "extinguished") == 0
                 {
                     return false;
                 }
@@ -30862,18 +31582,22 @@ impl Game {
 
     fn try_cauldron(&mut self, addr: SocketAddr, pos: BlockPos,
                     dim: i32, held: Option<&str>) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         // Both Bedrock cauldron states must exist on this
         // block; a foreign variant without them is a no-op
         // (same refusal as set_block_state_int), and no
         // plugin event fires for it.
-        let states = self.block_states_at(pos, dim);
+        let states = self.block_states_at_in(&world, pos, dim);
         if !states.iter().any(|(k, _)| k == "fill_level")
             || !states.iter()
                 .any(|(k, _)| k == "cauldron_liquid")
         {
             return true;
         }
-        let level = self.state_int_at(pos, dim, "fill_level");
+        let level = self.state_int_at_in(&world, pos, dim, "fill_level");
         // String state: decode, never state_int_at (see
         // cauldron_liquid_code). Unknown liquid = no-op.
         let Some(liquid) = states.iter()
@@ -30910,7 +31634,7 @@ impl Game {
         // and level writes. `cauldron_liquid` is written as
         // the string state the registry registers.
         let name =
-            self.world.block_name(pos.0, pos.1, pos.2, dim);
+            world.block_name(pos.0, pos.1, pos.2, dim);
         let mut states = states;
         set_state(&mut states, "fill_level",
                   StateValue::Int(fill_level));
@@ -30937,8 +31661,8 @@ impl Game {
                 return true;
             }
         }
-        self.set_block_broadcast(pos, dim, &name, runtime);
-        self.notify_block_changed(dim, pos);
+        self.set_block_broadcast_in(&world_name, &world, pos, dim, &name, runtime);
+        self.notify_block_changed_in(&world_name, dim, pos);
         if let Some((replacement, meta)) = outcome.held() {
             // Creative no-op is inside replace_held, as
             // before; the block change still applies.
@@ -30976,6 +31700,10 @@ impl Game {
     fn try_item_on_block(&mut self, addr: SocketAddr, pos: BlockPos,
                          face: i64, dim: i32, clicked: &str,
                          held: &str, mode: i32) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         use inventory::items::{self, ItemOnBlock};
         // 072-gamemode: adventure modify-with-item gate.
         let dead = self.players.get(&addr)
@@ -30994,7 +31722,7 @@ impl Game {
         {
             return false;
         }
-        let above_air = is_replaceable(&self.world.block_name(
+        let above_air = is_replaceable(&world.block_name(
             pos.0, pos.1 + 1, pos.2, dim));
         // Honeycomb waxes copper by hand (no ItemOnBlock
         // row for it; the dispenser arm is the same table).
@@ -31027,7 +31755,7 @@ impl Game {
                 return true;
             }
             if let Some(waxed) = waxed_copper_target(clicked) {
-                self.set_block_named(pos, dim, &waxed);
+                self.set_block_named_in(&world_name, &world, pos, dim, &waxed);
                 self.consume_one_held(addr);
                 return true;
             }
@@ -31044,7 +31772,7 @@ impl Game {
                 // already sets the right block.
                 match items::till_result(clicked) {
                     Some(result) => {
-                        self.set_block_named(pos, dim, result);
+                        self.set_block_named_in(&world_name, &world, pos, dim, result);
                         self.damage_held(addr, 1);
                         true
                     }
@@ -31052,7 +31780,7 @@ impl Game {
                 }
             }
             ItemOnBlock::Path if above_air => {
-                self.set_block_named(pos, dim, "minecraft:dirt_path");
+                self.set_block_named_in(&world_name, &world, pos, dim, "minecraft:dirt_path");
                 self.damage_held(addr, 1);
                 true
             }
@@ -31060,8 +31788,8 @@ impl Game {
                 // shovel_douse: only a lit campfire douses
                 // (extinguished 0 -> 1) and wears the shovel;
                 // already-out falls through unhandled.
-                if self.state_int_at(pos, dim, "extinguished") == 0
-                    && self.set_block_state_int(
+                if self.state_int_at_in(&world, pos, dim, "extinguished") == 0
+                    && self.set_block_state_int_in(&world_name, &world, 
                         pos, dim, "extinguished", 1)
                 {
                     self.damage_held(addr, 1);
@@ -31073,7 +31801,7 @@ impl Game {
             ItemOnBlock::StripLog => {
                 if let Some(v) = items::stripped_variant(clicked) {
                     if registry().blocks.contains_key(&v) {
-                        self.set_block_named(pos, dim, &v);
+                        self.set_block_named_in(&world_name, &world, pos, dim, &v);
                         self.damage_held(addr, 1);
                         return true;
                     }
@@ -31083,7 +31811,7 @@ impl Game {
             ItemOnBlock::Scrape => {
                 if let Some(v) = items::scraped_variant(clicked) {
                     if registry().blocks.contains_key(&v) {
-                        self.set_block_named(pos, dim, &v);
+                        self.set_block_named_in(&world_name, &world, pos, dim, &v);
                         self.damage_held(addr, 1);
                         return true;
                     }
@@ -31093,9 +31821,9 @@ impl Game {
             ItemOnBlock::ShearsUse => {
                 let short = clicked.rsplit(':').next().unwrap_or("");
                 if short == "pumpkin" {
-                    self.set_block_named(
+                    self.set_block_named_in(&world_name, &world, 
                         pos, dim, "minecraft:carved_pumpkin");
-                    self.drop_at_block(
+                    self.drop_at_block_for(addr,
                         pos, dim, "minecraft:pumpkin_seeds", 4);
                     self.damage_held(addr, 1);
                     true
@@ -31134,13 +31862,13 @@ impl Game {
                     {
                         return true;
                     }
-                    if !self.bonemeal_grow_column(
+                    if !self.bonemeal_grow_column(&world_name, &world, 
                         pos, dim, short)
                     {
                         return false;
                     }
                     self.consume_one_held(addr);
-                    self.broadcast_level_event(crate::animations::level_event:: PARTICLE_CROP_GROWTH, (pos.0 as f32 + 0.5, pos.1 as f32 + 0.5, pos.2 as f32 + 0.5), 0, Some(addr), dim);
+                    self.broadcast_level_event_in(&world_name, crate::animations::level_event:: PARTICLE_CROP_GROWTH, (pos.0 as f32 + 0.5, pos.1 as f32 + 0.5, pos.2 as f32 + 0.5), 0, Some(addr), dim);
                     self.fire_next_wave_after(
                         "block.fertilize", json!({
                             "player": self
@@ -31153,10 +31881,10 @@ impl Game {
                         }));
                     return true;
                 }
-                let runtime = self.world.block_runtime(
+                let runtime = world.block_runtime(
                     pos.0, pos.1, pos.2, dim);
                 let view = block_view_of(clicked, runtime);
-                let above_name = self.world.block_name(
+                let above_name = world.block_name(
                     pos.0, pos.1 + 1, pos.2, dim);
                 let above_air = matches!(
                     above_name.as_str(),
@@ -31165,20 +31893,20 @@ impl Game {
                 // Tree/mushroom placement probe: headroom above
                 // and something under the plant.
                 let tree_can_grow = (1..=4).all(|dy| {
-                    is_replaceable(&self.world.block_name(
+                    is_replaceable(&world.block_name(
                         pos.0, pos.1 + dy, pos.2, dim))
-                }) && !is_replaceable(&self.world.block_name(
+                }) && !is_replaceable(&world.block_name(
                     pos.0, pos.1 - 1, pos.2, dim));
                 let spreadable = match short {
                     // Only waterlogged on a coral block spreads.
                     "sea_pickle" => {
-                        let below = self.world.block_name(
+                        let below = world.block_name(
                             pos.0, pos.1 - 1, pos.2, dim);
                         below.contains("coral")
                             && (above_name == "minecraft:water"
                                 || above_name
                                     == "minecraft:flowing_water"
-                                || self.state_int_at(
+                                || self.state_int_at_in(&world, 
                                     pos, dim, "waterlogged_bit") != 0)
                     }
                     _ => true,
@@ -31224,7 +31952,7 @@ impl Game {
                         // false is still a valid target and
                         // spends, as before.
                         let applied = if success {
-                            self.apply_bonemeal_action(
+                            self.apply_bonemeal_action(&world_name, &world, 
                                 pos, dim, clicked, action)
                         } else {
                             true
@@ -31233,7 +31961,7 @@ impl Game {
                             self.consume_one_held(addr);
                         }
                         if applied && particles {
-                            self.broadcast_level_event(crate::animations::level_event:: PARTICLE_CROP_GROWTH, (pos.0 as f32 + 0.5, pos.1 as f32 + 0.5, pos.2 as f32 + 0.5), 0, Some(addr), dim);
+                            self.broadcast_level_event_in(&world_name, crate::animations::level_event:: PARTICLE_CROP_GROWTH, (pos.0 as f32 + 0.5, pos.1 as f32 + 0.5, pos.2 as f32 + 0.5), 0, Some(addr), dim);
                         }
                         let success = success && applied;
                         self.fire_next_wave_after(
@@ -31256,7 +31984,7 @@ impl Game {
                                       pos.2 + off.2);
                         let sturdy =
                             entities::is_solid_block_name(clicked);
-                        let full_water = self.world.block_name(
+                        let full_water = world.block_name(
                             target.0, target.1, target.2, dim)
                             == "minecraft:water";
                         if crate::block_tick::
@@ -31264,13 +31992,13 @@ impl Game {
                                 sturdy, full_water)
                         {
                             self.consume_one_held(addr);
-                            self.broadcast_level_event(crate::animations::level_event:: PARTICLE_CROP_GROWTH, (target.0 as f32 + 0.5, target.1 as f32 + 0.5, target.2 as f32 + 0.5), 0, Some(addr), dim);
+                            self.broadcast_level_event_in(&world_name, crate::animations::level_event:: PARTICLE_CROP_GROWTH, (target.0 as f32 + 0.5, target.1 as f32 + 0.5, target.2 as f32 + 0.5), 0, Some(addr), dim);
                             let plant = if self.rng.chance(0.1) {
                                 "minecraft:kelp"
                             } else {
                                 "minecraft:seagrass"
                             };
-                            self.set_block_named(
+                            self.set_block_named_in(&world_name, &world, 
                                 target, dim, plant);
                             true
                         } else {
@@ -31303,7 +32031,7 @@ impl Game {
                             "player.bucket_fill", &ev)
                             .str_or("item", &filled).to_string();
                     }
-                    self.set_block_named(pos, dim, "minecraft:air");
+                    self.set_block_named_in(&world_name, &world, pos, dim, "minecraft:air");
                     self.replace_held(addr, &filled, 0);
                     self.fire_next_wave_after(
                         "player.bucket_fill", json!({
@@ -31361,7 +32089,7 @@ impl Game {
                     }
                     if let Some(b) = &block {
                         let rt = registry().runtime_id(b, &[]);
-                        self.set_block_broadcast(target, dim, b, rt);
+                        self.set_block_broadcast_in(&world_name, &world, target, dim, b, rt);
                     }
                     if let Some(m) = mob {
                         self.spawn_mob(m,
@@ -31405,18 +32133,19 @@ impl Game {
                 let off = FACE_OFFSETS[face as usize];
                 let target = (pos.0 + off.0, pos.1 + off.1,
                               pos.2 + off.2);
-                if self.try_ignite_portal(addr, target) {
+                if self.is_main_world(&world_name)
+                    && self.try_ignite_portal(addr, target) {
                     self.play_fire_starter_sound(
                         dim, target, "minecraft:fire_charge");
                     self.consume_one_held(addr);
                     return true;
                 }
-                if is_replaceable(&self.world.block_name(
+                if is_replaceable(&world.block_name(
                     target.0, target.1, target.2, dim))
                 {
                     let rt = registry().runtime_id(
                         "minecraft:fire", &[]);
-                    self.set_block_broadcast(
+                    self.set_block_broadcast_in(&world_name, &world, 
                         target, dim, "minecraft:fire", rt);
                     self.play_fire_starter_sound(
                         dim, target, "minecraft:fire_charge");
@@ -31434,14 +32163,14 @@ impl Game {
                     _ => None,
                 };
                 if let Some(base) = base {
-                    self.set_block_named(pos, dim, base);
+                    self.set_block_named_in(&world_name, &world, pos, dim, base);
                     let loot = self.rng.choice(&[
                         "minecraft:emerald", "minecraft:gold_nugget",
                         "minecraft:iron_nugget", "minecraft:flint",
                         "minecraft:stick", "minecraft:wheat",
                         "minecraft:coal", "minecraft:clay_ball",
                     ]).to_string();
-                    self.drop_at_block(pos, dim, &loot, 1);
+                    self.drop_at_block_for(addr, pos, dim, &loot, 1);
                     self.damage_held(addr, 1);
                     true
                 } else {
@@ -31536,21 +32265,22 @@ impl Game {
     /// arrives here: both callers pre-route it to
     /// `bonemeal_grow_column` before `bonemeal_use`.
     fn apply_bonemeal_action(
-        &mut self, pos: BlockPos, dim: i32, clicked: &str,
+        &mut self, world_name: &str, world: &Arc<World>,
+        pos: BlockPos, dim: i32, clicked: &str,
         action: crate::block_tick::BonemealAction,
     ) -> bool {
         use velors_world::level::BedrockBonemealAction::*;
         let short = clicked.rsplit(':').next().unwrap_or("");
         match action {
             Grow { state_key, new_value } => {
-                self.set_block_state_int(
+                self.set_block_state_int_in(&world_name, &world, 
                     pos, dim, state_key, new_value as i64);
                 // A matured stem wants a neighbour/random check
                 // so fruit can place beside it.
                 if matches!(short, "melon_stem" | "pumpkin_stem")
                     && new_value >= 7
                 {
-                    self.notify_block_changed(dim, pos);
+                    self.notify_block_changed_in(&world_name, dim, pos);
                 }
             }
             ScatterGrass => {
@@ -31559,7 +32289,7 @@ impl Game {
                     let dz = self.rng.randint(-3, 3);
                     let cell = (pos.0 + dx, pos.1 + 1, pos.2 + dz);
                     let below_short = {
-                        let below = self.world.block_name(
+                        let below = world.block_name(
                             cell.0, cell.1 - 1, cell.2, dim);
                         below.rsplit(':').next()
                             .unwrap_or("").to_string()
@@ -31571,7 +32301,7 @@ impl Game {
                     {
                         continue;
                     }
-                    if self.world.block_name(
+                    if world.block_name(
                         cell.0, cell.1, cell.2, dim)
                         != "minecraft:air"
                     {
@@ -31618,7 +32348,7 @@ impl Game {
                         }
                     };
                     if registry().block(plant).is_some() {
-                        self.set_block_named(cell, dim, plant);
+                        self.set_block_named_in(&world_name, &world, cell, dim, plant);
                     }
                 }
             }
@@ -31673,9 +32403,9 @@ impl Game {
                         .runtime_id_strict(cell.name, &states)
                     {
                         let at = (x, y, z);
-                        self.set_block_broadcast(
+                        self.set_block_broadcast_in(&world_name, &world, 
                             at, dim, cell.name, runtime);
-                        self.notify_block_changed(dim, at);
+                        self.notify_block_changed_in(&world_name, dim, at);
                     }
                 }
             }
@@ -31703,11 +32433,11 @@ impl Game {
                 for dy in 0..height {
                     let cell = (pos.0, pos.1 + dy, pos.2);
                     if dy == 0
-                        || self.world.block_name(
+                        || world.block_name(
                             cell.0, cell.1, cell.2, dim)
                             == "minecraft:air"
                     {
-                        self.set_block_named(cell, dim, stem);
+                        self.set_block_named_in(&world_name, &world, cell, dim, stem);
                     }
                 }
                 for dy in [height - 2, height - 1, height] {
@@ -31724,32 +32454,32 @@ impl Game {
                             }
                             let cell = (pos.0 + dx, pos.1 + dy,
                                         pos.2 + dz);
-                            if self.world.block_name(
+                            if world.block_name(
                                 cell.0, cell.1, cell.2, dim)
                                 == "minecraft:air"
                             {
-                                self.set_block_named(
+                                self.set_block_named_in(&world_name, &world, 
                                     cell, dim, cap);
                             }
                         }
                     }
                 }
-                self.notify_block_changed(dim, pos);
+                self.notify_block_changed_in(&world_name, dim, pos);
             }
             Spread => {
-                self.bonemeal_spread(pos, dim, clicked, short);
+                self.bonemeal_spread(&world_name, &world, pos, dim, clicked, short);
             }
             GrowColumn => {
-                return self.bonemeal_grow_column(
+                return self.bonemeal_grow_column(&world_name, &world, 
                     pos, dim, short);
             }
             SetBerries => {
-                if self.block_states_at(pos, dim).iter()
+                if self.block_states_at_in(&world, pos, dim).iter()
                     .any(|(k, _)| k == "berries")
                 {
-                    self.set_block_state_int(pos, dim, "berries", 1);
+                    self.set_block_state_int_in(&world_name, &world, pos, dim, "berries", 1);
                 } else if short == "cave_vines" {
-                    self.set_block_named(
+                    self.set_block_named_in(&world_name, &world, 
                         pos, dim,
                         "minecraft:cave_vines_head_with_berries");
                 }
@@ -31762,7 +32492,8 @@ impl Game {
     /// grow tall (short grass/fern), or the per-block special
     /// (rooted dirt roots, sea pickle, seagrass, glow lichen).
     fn bonemeal_spread(
-        &mut self, pos: BlockPos, dim: i32, clicked: &str,
+        &mut self, world_name: &str, world: &Arc<World>,
+        pos: BlockPos, dim: i32, clicked: &str,
         short: &str,
     ) {
         // Short grass / fern grow into their tall double form.
@@ -31773,23 +32504,23 @@ impl Game {
         };
         if let Some(tall) = tall {
             let above = (pos.0, pos.1 + 1, pos.2);
-            if self.world.block_name(above.0, above.1, above.2, dim)
+            if world.block_name(above.0, above.1, above.2, dim)
                 == "minecraft:air"
                 && registry().block(tall).is_some()
             {
-                self.set_block_named(pos, dim, tall);
-                self.set_block_named(above, dim, tall);
-                self.set_block_state_int(
+                self.set_block_named_in(&world_name, &world, pos, dim, tall);
+                self.set_block_named_in(&world_name, &world, above, dim, tall);
+                self.set_block_state_int_in(&world_name, &world, 
                     above, dim, "upper_block_bit", 1);
             }
             return;
         }
         if short == "rooted_dirt" {
             let below = (pos.0, pos.1 - 1, pos.2);
-            if self.world.block_name(below.0, below.1, below.2, dim)
+            if world.block_name(below.0, below.1, below.2, dim)
                 == "minecraft:air"
             {
-                self.set_block_named(
+                self.set_block_named_in(&world_name, &world, 
                     below, dim, "minecraft:hanging_roots");
             }
             return;
@@ -31801,11 +32532,11 @@ impl Game {
                 (1, 1), (1, -1), (-1, 1), (-1, -1),
             ][(start + i) % 8];
             let cell = (pos.0 + dx, pos.1, pos.2 + dz);
-            let cell_name = self.world.block_name(
+            let cell_name = world.block_name(
                 cell.0, cell.1, cell.2, dim);
             let placed = match short {
                 "sea_pickle" => {
-                    let below = self.world.block_name(
+                    let below = world.block_name(
                         cell.0, cell.1 - 1, cell.2, dim);
                     cell_name == "minecraft:water"
                         && below.contains("coral")
@@ -31815,7 +32546,7 @@ impl Game {
                     cell_name == "minecraft:air"
                         && FACE_OFFSETS.iter().any(|off| {
                             entities::is_solid_block_name(
-                                &self.world.block_name(
+                                &world.block_name(
                                     cell.0 + off.0,
                                     cell.1 + off.1,
                                     cell.2 + off.2, dim))
@@ -31825,7 +32556,7 @@ impl Game {
                     if cell_name != "minecraft:air" {
                         false
                     } else {
-                        let below = self.world.block_name(
+                        let below = world.block_name(
                             cell.0, cell.1 - 1, cell.2, dim);
                         let below_short = below.rsplit(':').next()
                             .unwrap_or("");
@@ -31842,19 +32573,19 @@ impl Game {
             if !placed || registry().block(clicked).is_none() {
                 continue;
             }
-            self.set_block_named(cell, dim, clicked);
+            self.set_block_named_in(&world_name, &world, cell, dim, clicked);
             // Tall flowers duplicate as a double plant.
             if matches!(
                 short,
                 "sunflower" | "lilac" | "rose_bush" | "peony")
             {
                 let above = (cell.0, cell.1 + 1, cell.2);
-                if self.world.block_name(
+                if world.block_name(
                     above.0, above.1, above.2, dim)
                     == "minecraft:air"
                 {
-                    self.set_block_named(above, dim, clicked);
-                    self.set_block_state_int(
+                    self.set_block_named_in(&world_name, &world, above, dim, clicked);
+                    self.set_block_state_int_in(&world_name, &world, 
                         above, dim, "upper_block_bit", 1);
                 }
             }
@@ -31879,14 +32610,15 @@ impl Game {
     /// spends nothing), and `apply_bonemeal_action`
     /// forwards it for GrowColumn.
     fn bonemeal_grow_column(
-        &mut self, pos: BlockPos, dim: i32, short: &str,
+        &mut self, world_name: &str, world: &Arc<World>,
+        pos: BlockPos, dim: i32, short: &str,
     ) -> bool {
         match short {
             "kelp" => {
                 let mut top = pos;
                 for _ in 0..32 {
                     let above = (top.0, top.1 + 1, top.2);
-                    let name = self.world.block_name(
+                    let name = world.block_name(
                         above.0, above.1, above.2, dim);
                     if name == "minecraft:kelp"
                         || name == "minecraft:kelp_plant"
@@ -31897,17 +32629,17 @@ impl Game {
                     }
                 }
                 let above = (top.0, top.1 + 1, top.2);
-                if self.world.block_name(
+                if world.block_name(
                     above.0, above.1, above.2, dim)
                     == "minecraft:water"
                 {
                     if registry().block("minecraft:kelp_plant")
                         .is_some()
                     {
-                        self.set_block_named(
+                        self.set_block_named_in(&world_name, &world, 
                             top, dim, "minecraft:kelp_plant");
                     }
-                    self.set_block_named(
+                    self.set_block_named_in(&world_name, &world, 
                         above, dim, "minecraft:kelp");
                 }
                 true
@@ -31924,7 +32656,7 @@ impl Game {
                 // top segment and the growth cell).
                 let mut bottom_y = pos.1;
                 while bottom_y > lo_y
-                    && self.world.block_name(
+                    && world.block_name(
                         pos.0, bottom_y - 1, pos.2, dim)
                         == "minecraft:bamboo"
                 {
@@ -31933,7 +32665,7 @@ impl Game {
                 let mut segments = Vec::new();
                 let mut y = bottom_y;
                 while y <= hi_y
-                    && self.world.block_name(
+                    && world.block_name(
                         pos.0, y, pos.2, dim)
                         == "minecraft:bamboo"
                 {
@@ -31942,7 +32674,7 @@ impl Game {
                     let Some(segment) =
                         BambooStalkSegment::
                             from_bedrock_states(
-                                &self.block_states_at(
+                                &self.block_states_at_in(&world, 
                                     (pos.0, y, pos.2), dim))
                     else {
                         return false;
@@ -31955,7 +32687,7 @@ impl Game {
                 }
                 // dimension_heights is inclusive;
                 // live48 wants max_y exclusive.
-                let world = &self.world;
+                let world = world.clone();
                 let rng = std::cell::RefCell::new(
                     &mut self.rng);
                 let Some(writes) = bamboo_stalk_bonemeal(
@@ -32006,10 +32738,10 @@ impl Game {
                     resolved.push((cell, runtime));
                 }
                 for (cell, runtime) in resolved {
-                    self.set_block_broadcast(
+                    self.set_block_broadcast_in(&world_name, &world, 
                         cell.pos, dim, cell.name,
                         runtime);
-                    self.notify_block_changed(
+                    self.notify_block_changed_in(&world_name, 
                         dim, cell.pos);
                 }
                 true
@@ -32018,7 +32750,7 @@ impl Game {
                 let mut top = pos;
                 for _ in 0..32 {
                     let above = (top.0, top.1 + 1, top.2);
-                    if self.world.block_name(
+                    if world.block_name(
                         above.0, above.1, above.2, dim) == format!("minecraft:{}", short)
                     {
                         top = above;
@@ -32027,11 +32759,11 @@ impl Game {
                     }
                 }
                 let above = (top.0, top.1 + 1, top.2);
-                if self.world.block_name(
+                if world.block_name(
                     above.0, above.1, above.2, dim)
                     == "minecraft:air"
                 {
-                    self.set_block_named(
+                    self.set_block_named_in(&world_name, &world, 
                         above, dim, &format!("minecraft:{}", short));
                 }
                 true
@@ -32040,7 +32772,7 @@ impl Game {
                 let mut bottom = pos;
                 for _ in 0..32 {
                     let below = (bottom.0, bottom.1 - 1, bottom.2);
-                    if self.world.block_name(
+                    if world.block_name(
                         below.0, below.1, below.2, dim)
                         == "minecraft:weeping_vines"
                     {
@@ -32050,11 +32782,11 @@ impl Game {
                     }
                 }
                 let below = (bottom.0, bottom.1 - 1, bottom.2);
-                if self.world.block_name(
+                if world.block_name(
                     below.0, below.1, below.2, dim)
                     == "minecraft:air"
                 {
-                    self.set_block_named(
+                    self.set_block_named_in(&world_name, &world, 
                         below, dim, "minecraft:weeping_vines");
                 }
                 true
@@ -32083,6 +32815,10 @@ impl Game {
         dim: i32,
         cells: &[(BlockPos, &str, &[(String, StateValue)])],
     ) -> bool {
+        // Multiworld: route block access by the player's world.
+        let _world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         use velors_core::geometry::{
             Aabb, Vec3 as HVec3,
         };
@@ -32226,6 +32962,10 @@ impl Game {
         face: i64,
         click_pos: Vec3,
     ) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let (mode, dim, dead, sneaking, held_name) = {
             let Some(player) = self.players.get(&addr) else {
                 return false;
@@ -32242,7 +32982,7 @@ impl Game {
             self.resync_blocks(addr, pos);
             return false;
         }
-        let clicked_name = self.world.block_name(pos.0, pos.1, pos.2, dim);
+        let clicked_name = world.block_name(pos.0, pos.1, pos.2, dim);
         // Velors interaction-shape pick override
         // (velors_world::interaction_shapes::override_face,
         // `clipWithInteractionOverride`): for cauldron/composter/
@@ -32253,7 +32993,7 @@ impl Game {
         let face = match self.players.get(&addr) {
             Some(player) => {
                 let facing = if clicked_name.ends_with("hopper") {
-                    self.state_int_at(pos, dim, "facing_direction")
+                    self.state_int_at_in(&world, pos, dim, "facing_direction")
                         .to_string()
                 } else {
                     String::new()
@@ -32312,15 +33052,16 @@ impl Game {
         if held_name.as_deref() == Some("minecraft:flint_and_steel") && mode != 2 {
             let off = FACE_OFFSETS[face as usize];
             let target = (pos.0 + off.0, pos.1 + off.1, pos.2 + off.2);
-            if self.try_ignite_portal(addr, target) {
+            if self.is_main_world(&world_name)
+                    && self.try_ignite_portal(addr, target) {
                 self.play_fire_starter_sound(
                     dim, target, "minecraft:flint_and_steel");
                 self.damage_held(addr, 1);
                 return true;
             }
-            if is_replaceable(&self.world.block_name(target.0, target.1, target.2, dim)) {
+            if is_replaceable(&world.block_name(target.0, target.1, target.2, dim)) {
                 let runtime = registry().runtime_id("minecraft:fire", &[]);
-                self.set_block_broadcast(target, dim, "minecraft:fire", runtime);
+                self.set_block_broadcast_in(&world_name, &world, target, dim, "minecraft:fire", runtime);
                 self.play_fire_starter_sound(
                     dim, target, "minecraft:flint_and_steel");
                 self.damage_held(addr, 1);
@@ -32427,7 +33168,7 @@ impl Game {
             };
             let (lo_y, hi_y) = dimension_heights(dim);
             if !(lo_y..=hi_y).contains(&target.1)
-                || !is_replaceable(&self.world.block_name(
+                || !is_replaceable(&world.block_name(
                     target.0, target.1, target.2, dim))
             {
                 self.resync_blocks(addr, pos);
@@ -32456,7 +33197,7 @@ impl Game {
                 self.resync_blocks(addr, target);
                 return false;
             }
-            self.set_block_broadcast(target, dim, &original, runtime);
+            self.set_block_broadcast_in(&world_name, &world, target, dim, &original, runtime);
             self.broadcast_level_sound(
                 crate::animations::sound_event::PLACE,
                 (target.0 as f32 + 0.5, target.1 as f32 + 0.5,
@@ -32479,7 +33220,7 @@ impl Game {
                               "z": target.2 },
             }));
             self.consume_held_for_place(addr, &held_name);
-            self.notify_block_changed(dim, target);
+            self.notify_block_changed_in(&world_name, dim, target);
             return true;
         }
         if held_name == "minecraft:bamboo" {
@@ -32500,7 +33241,7 @@ impl Game {
                 return false;
             };
             let (lo_y, hi_y) = dimension_heights(dim);
-            let target_name = self.world.block_name(
+            let target_name = world.block_name(
                 target.0, target.1, target.2, dim);
             if !(lo_y..=hi_y).contains(&target.1)
                 || !is_replaceable(&target_name)
@@ -32526,14 +33267,14 @@ impl Game {
                     | "minecraft:bubble_column");
             let below = (target.0, target.1 - 1, target.2);
             let above = (target.0, target.1 + 1, target.2);
-            let below_name = self.world.block_name(
+            let below_name = world.block_name(
                 below.0, below.1, below.2, dim);
             let below_states =
-                self.block_states_at(below, dim);
-            let above_name = self.world.block_name(
+                self.block_states_at_in(&world, below, dim);
+            let above_name = world.block_name(
                 above.0, above.1, above.2, dim);
             let above_states =
-                self.block_states_at(above, dim);
+                self.block_states_at_in(&world, above, dim);
             let Some(cell) = crate::live48::bamboo::
                 bamboo_player_placed_cell(
                     target, face, target_in_fluid,
@@ -32593,7 +33334,7 @@ impl Game {
                 self.resync_blocks(addr, target);
                 return false;
             }
-            self.set_block_broadcast(
+            self.set_block_broadcast_in(&world_name, &world, 
                 cell.pos, dim, cell.name, runtime);
             self.broadcast_level_sound(
                 crate::animations::sound_event::PLACE,
@@ -32621,7 +33362,7 @@ impl Game {
             // via `bamboo_sapling_neighbor_update`
             // (block_tick neighbour queue), and the new
             // cell's own survival is judged there.
-            self.notify_block_changed(dim, cell.pos);
+            self.notify_block_changed_in(&world_name, dim, cell.pos);
             return true;
         }
         // Spawn eggs: spawn the mob in the cell next to the clicked
@@ -32712,7 +33453,7 @@ impl Game {
                 // Minecart snaps onto the rail it was placed on.
                 let rail_y = if kind.contains("minecart") {
                     [target, pos].iter()
-                        .find(|c| self.world.block_name(
+                        .find(|c| world.block_name(
                             c.0, c.1, c.2, dim).contains("rail"))
                         .map(|c| (c.0, c.1, c.2))
                 } else {
@@ -32733,14 +33474,14 @@ impl Game {
                         position[1].floor() as i32,
                         position[2].floor() as i32);
             if entities::is_solid_block_name(
-                &self.world.block_name(cell.0, cell.1, cell.2, dim))
+                &world.block_name(cell.0, cell.1, cell.2, dim))
                 && !attached
             {
                 self.resync_blocks(addr, pos);
                 return false;
             }
             let motive = if entity == "painting" {
-                match self.pick_painting_motive(
+                match self.pick_painting_motive(&world, 
                     pos, face as i32, dim)
                 {
                     Some(motive) => motive,
@@ -32835,7 +33576,7 @@ impl Game {
             self.resync_blocks(addr, pos);
             return false;
         }
-        if !is_replaceable(&self.world.block_name(target.0, target.1, target.2, dim)) {
+        if !is_replaceable(&world.block_name(target.0, target.1, target.2, dim)) {
             self.resync_blocks(addr, pos);
             return false;
         }
@@ -32859,7 +33600,7 @@ impl Game {
         }
         if let Some((cell, _)) = &partner {
             if !(lo_y..=hi_y).contains(&cell.1)
-                || !is_replaceable(&self.world.block_name(cell.0, cell.1, cell.2, dim))
+                || !is_replaceable(&world.block_name(cell.0, cell.1, cell.2, dim))
             {
                 self.resync_blocks(addr, pos);
                 return false;
@@ -32877,12 +33618,12 @@ impl Game {
         // the normal non-replaceable case). A bed's
         // head cell needs support below too.
         {
-            let below = self.world.block_name(
+            let below = world.block_name(
                 target.0, target.1 - 1, target.2, dim);
-            let above = self.world.block_name(
+            let above = world.block_name(
                 target.0, target.1 + 1, target.2, dim);
             let off = FACE_OFFSETS[face as usize];
-            let attached = self.world.block_name(
+            let attached = world.block_name(
                 target.0 - off.0, target.1 - off.1,
                 target.2 - off.2, dim);
             let below_solid =
@@ -32917,7 +33658,7 @@ impl Game {
                     if block_name == "minecraft:bed" =>
                 {
                     entities::is_solid_block_name(
-                        &self.world.block_name(
+                        &world.block_name(
                             cell.0, cell.1 - 1, cell.2, dim))
                 }
                 _ => true,
@@ -32984,7 +33725,7 @@ impl Game {
             return false;
         }
         let runtime = registry().runtime_id(&block_name, &states);
-        self.set_block_broadcast(target, dim, &block_name, runtime);
+        self.set_block_broadcast_in(&world_name, &world, target, dim, &block_name, runtime);
         if !fluid_bucket {
             // PocketMine BlockPlaceSound (LevelSoundEvent
             // PLACE, extra = placed block runtime); an
@@ -33042,7 +33783,7 @@ impl Game {
         }
         if let Some((cell, ps)) = partner {
             let runtime = registry().runtime_id(&block_name, &ps);
-            self.set_block_broadcast(cell, dim, &block_name, runtime);
+            self.set_block_broadcast_in(&world_name, &world, cell, dim, &block_name, runtime);
         }
         // Placing a container block creates its block entity right
         // away (chests pair into double chests; a hopper's output
@@ -33150,7 +33891,7 @@ impl Game {
             self.send_block_actor_data(dim, target);
         }
         self.consume_held_for_place(addr, &held_name);
-        self.notify_block_changed(dim, target);
+        self.notify_block_changed_in(&world_name, dim, target);
         true
     }
 
@@ -33211,6 +33952,10 @@ impl Game {
         face: i64,
         click_pos: Vec3,
     ) -> Vec<(String, StateValue)> {
+        // Multiworld: route block access by the player's world.
+        let _world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let Some(def) = registry().block(block_name) else {
             return Vec::new();
         };
@@ -33412,6 +34157,10 @@ impl Game {
     }
 
     fn use_item_air(&mut self, addr: SocketAddr) -> bool {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let (held, mode, dead) = {
             let Some(player) = self.players.get(&addr) else {
                 return false;
@@ -33621,7 +34370,7 @@ impl Game {
                     let in_water = {
                         let p = self.players.get(&addr).unwrap();
                         let pos = p.state.position;
-                        self.world.block_name(
+                        world.block_name(
                             pos.0.floor() as i32,
                             pos.1.floor() as i32,
                             pos.2.floor() as i32,
@@ -34872,6 +35621,10 @@ impl Game {
     }
 
     fn complete_eating(&mut self, addr: SocketAddr) {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let eating = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -34926,7 +35679,7 @@ impl Game {
                         p.state.position.2.floor() as i32);
                     (-16..=16).any(|dx| (-8..=8).any(|dy| {
                         (-16..=16).any(|dz| {
-                            self.world.block_name(
+                            world.block_name(
                                 px + dx, py + dy, pz + dz,
                                 p.dimension)
                                 == "minecraft:trial_spawner"
@@ -35211,6 +35964,10 @@ impl Game {
     }
 
     fn reel_fishing(&mut self, addr: SocketAddr, hook_id: i64) {
+        // Multiworld: route block access by the player's world.
+        let world = self.world_for(addr);
+        let _world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let dim = self.players.get(&addr).map(|p| p.dimension).unwrap_or(0);
         if let Some(player) = self.players.get_mut(&addr) {
             player.fishing = None;
@@ -35243,12 +36000,12 @@ impl Game {
             let hy = hook.position[1].floor() as i32;
             let hz = hook.position[2].floor() as i32;
             let in_water = matches!(
-                self.world.block_name(hx, hy, hz, dim).as_str(),
+                world.block_name(hx, hy, hz, dim).as_str(),
                 "minecraft:water" | "minecraft:flowing_water"
             );
             let open_water = (-2..=2).all(|dx| (-2..=2).all(|dz| {
                 (-2..=2).all(|dy| matches!(
-                    self.world.block_name(
+                    world.block_name(
                         hx + dx, hy + dy, hz + dz, dim).as_str(),
                     "minecraft:water" | "minecraft:flowing_water"
                         | "minecraft:air" | "minecraft:lily_pad"
@@ -35263,7 +36020,7 @@ impl Game {
                         "luck_of_the_sea"))
                     .unwrap_or(0);
                 let jungle = dim == 0 && matches!(
-                    self.world.biome_at(hx, hz, dim),
+                    world.biome_at(hx, hz, dim),
                     21 | 22 | 23 | 48 | 49);
                 let catch = inventory::gameplay::fishing_catch(
                     self.rng.f64(), self.rng.f64(),
@@ -35386,6 +36143,56 @@ impl Game {
         self.drop_item(addr, stack, randomly);
         if let Some(player) = self.players.get_mut(&addr) {
             player.stats.award_player_drop(&name, count);
+        }
+    }
+
+    /// Block-drop delivery for a player: main world spawns
+    /// the item entity as vanilla; an extra world has no
+    /// entity store, so the drop goes straight into the
+    /// player's inventory (overflow falls back to a main
+    /// item entity — visible/pickable only in main, the
+    /// documented entity limit).
+    fn drop_for_player(
+        &mut self,
+        addr: SocketAddr,
+        stack: ItemStack,
+        position: [f64; 3],
+        velocity: [f64; 3],
+        pickup_delay: i32,
+        dim: i32,
+    ) {
+        let in_main = self.players.get(&addr)
+            .map(|p| self.is_main_world(&p.world))
+            .unwrap_or(true);
+        if in_main {
+            self.spawn_item_entity(
+                stack, position, velocity, pickup_delay, dim);
+            return;
+        }
+        self.give_or_drop(addr, stack);
+    }
+
+    /// XP delivery twin of drop_for_player: orbs in main,
+    /// direct XP in an extra world.
+    fn xp_for_player(
+        &mut self,
+        addr: SocketAddr,
+        position: [f64; 3],
+        total: i32,
+        dim: i32,
+    ) {
+        let in_main = self.players.get(&addr)
+            .map(|p| self.is_main_world(&p.world))
+            .unwrap_or(true);
+        if in_main {
+            self.spawn_xp_orbs(position, total, dim);
+            return;
+        }
+        if let Some(player) = self.players.get_mut(&addr) {
+            player.state.xp_total += total as i64;
+            player.sync_state();
+            let pkt = update_attributes_packet(&player.state);
+            player.send_packet(pkt);
         }
     }
 
@@ -35802,7 +36609,14 @@ impl Game {
             player.fire_ticks = 0;
         }
         self.close_current_window(addr);
-        let keep_inventory = self.gamerule_bool("keepinventory", false);
+        // Extra worlds have no item-entity store to drop
+        // into (drops would land invisible in the main
+        // world), so death there keeps inventory + XP.
+        let keep_inventory =
+            self.gamerule_bool("keepinventory", false)
+                || self.players.get(&addr)
+                    .map(|p| !self.is_main_world(&p.world))
+                    .unwrap_or(false);
         let (drops, dim, pos, username, xp_drop) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -35842,7 +36656,7 @@ impl Game {
         // 072-animations: death fall-over to seers.
         if let Some(player) = self.players.get(&addr) {
             let pkt = actor_event_packet(player.runtime_id(), 3, 0);
-            self.broadcast(pkt, Some(addr), Some(dim));
+            self.broadcast_from_player(addr, pkt, dim);
         }
         if xp_drop > 0 {
             self.spawn_xp_orbs(
@@ -35892,6 +36706,17 @@ impl Game {
     /// respawn handshake steps call this one selection, so the
     /// state-1 position and the final position cannot diverge.
     fn respawn_target(&self, player: &Player) -> (Vec3, i32) {
+        // Respawn stays in the player's world: its spawn
+        // (or bed/anchor there), validated against that
+        // world's blocks.
+        let world_arc = self.world_arc_for_name(&player.world);
+        let (world_spawn, world_dim) =
+            self.world_entry_settings(&player.world)
+                .map(|(_, _, _, spawn, dim)| {
+                    ((spawn[0] as f32, spawn[1] as f32,
+                      spawn[2] as f32), dim)
+                })
+                .unwrap_or((self.world_spawn, 0));
         let lift = |pos: Vec3, dim: i32| -> Option<Vec3> {
             let (min_y, max_y) =
                 dimensions::dimension_y_range(dim);
@@ -35902,9 +36727,9 @@ impl Game {
             ];
             let clear = |p: [i32; 3]| {
                 !crate::entities::is_solid_block_name(
-                    &self.world.block_name(p[0], p[1], p[2], dim))
+                    &world_arc.block_name(p[0], p[1], p[2], dim))
                     && !crate::entities::is_solid_block_name(
-                        &self.world.block_name(
+                        &world_arc.block_name(
                             p[0], p[1] + 1, p[2], dim))
             };
             velors_gameplay::initial_spawn::respawn_feet(
@@ -35918,8 +36743,8 @@ impl Game {
                 })
         };
         let world = || {
-            (lift(self.world_spawn, 0)
-                .unwrap_or(self.world_spawn), 0)
+            (lift(world_spawn, world_dim)
+                .unwrap_or(world_spawn), world_dim)
         };
         match player.spawnpoint {
             Some(pos) => {
@@ -35933,15 +36758,15 @@ impl Game {
                     pos.1.floor() as i32 - 1,
                     pos.2.floor() as i32,
                 );
-                let below_name = self.world.block_name(
+                let below_name = world_arc.block_name(
                     below.0, below.1, below.2, dim);
                 let valid = match player.spawnpoint_kind {
                     1 => below_name.ends_with("_bed")
                         || below_name == "minecraft:bed",
                     2 => below_name
                             == "minecraft:respawn_anchor"
-                        && self.state_int_at(
-                            below, dim,
+                        && self.state_int_at_in(
+                            &world_arc, below, dim,
                             "respawn_anchor_charge") > 0,
                     _ => true,
                 };
@@ -36016,11 +36841,16 @@ impl Game {
                         pos.1.floor() as i32 - 1,
                         pos.2.floor() as i32,
                     );
-                    let charge = self.state_int_at(
-                        below, dim, "respawn_anchor_charge");
+                    let world_name = self.players.get(&addr)
+                        .map(|p| p.world.clone())
+                        .unwrap_or_default();
+                    let world = self.world_for(addr);
+                    let charge = self.state_int_at_in(
+                        &world, below, dim,
+                        "respawn_anchor_charge");
                     if charge > 0 {
-                        self.set_block_state_int(
-                            below, dim,
+                        self.set_block_state_int_in(
+                            &world_name, &world, below, dim,
                             "respawn_anchor_charge", charge - 1);
                     }
                 }
@@ -36218,7 +37048,14 @@ impl Game {
         if let Some(player) = self.players.get(&addr) {
             player.send_batch(packets);
         }
-        self.broadcast_batch(broadcast_packets, Some(addr), None);
+        {
+            let world = self.players.get(&addr)
+                .map(|p| p.world.clone()).unwrap_or_default();
+            let dim = self.players.get(&addr)
+                .map(|p| p.dimension);
+            self.broadcast_batch_in(
+                &world, broadcast_packets, Some(addr), dim);
+        }
         if was_burning {
             self.broadcast_fire_state(addr);
         }
@@ -36251,7 +37088,7 @@ impl Game {
             }
         }
         self.dismount_vehicle(addr, false);
-        let world = self.world.clone();
+        let world = self.world_for(addr);
         {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -36322,6 +37159,32 @@ impl Game {
         pitch: Option<f32>,
         portal_cooldown: i32,
     ) {
+        let from_world = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
+        self.change_dimension_inner(
+            addr, dimension, position, respawn, yaw, pitch,
+            portal_cooldown, false, &from_world);
+    }
+
+    /// `force_sequence`: run the full ChangeDimension +
+    /// chunk-resend stagger even when the dimension number
+    /// is unchanged (cross-world teleport between two
+    /// overworlds). `from_world` is the world the player
+    /// is leaving (player.world already points at the
+    /// target on that path).
+    #[allow(clippy::too_many_arguments)]
+    fn change_dimension_inner(
+        &mut self,
+        addr: SocketAddr,
+        dimension: i32,
+        position: Vec3,
+        respawn: bool,
+        yaw: Option<f32>,
+        pitch: Option<f32>,
+        portal_cooldown: i32,
+        force_sequence: bool,
+        from_world: &str,
+    ) {
         let old = self.players.get(&addr).map(|p| p.dimension).unwrap_or(0);
         // Never arrive above the nether roof: a stale
         // spawnpoint/portal/command target at y>=127 puts
@@ -36333,7 +37196,7 @@ impl Game {
         let position = if dimension == dimensions::DIM_NETHER
             && position.1 > 126.0
         {
-            let floor = self.world.surface_height(
+            let floor = self.world_for(addr).surface_height(
                 position.0.floor() as i32,
                 position.2.floor() as i32,
                 dimension,
@@ -36342,7 +37205,7 @@ impl Game {
         } else {
             position
         };
-        if dimension == old {
+        if dimension == old && !force_sequence {
             self.teleport(addr, position, yaw, pitch);
             return;
         }
@@ -36354,6 +37217,10 @@ impl Game {
             let ev = self.fire_plugin_before(
                 "player.dimension_change", json!({
                     "player": self.plugin_player_json(addr),
+                    "from_world": from_world,
+                    "to_world": self.players.get(&addr)
+                        .map(|p| p.world.clone())
+                        .unwrap_or_default(),
                     "from_dimension": old,
                     "to_dimension": dimension,
                     "position": {"x": position.0, "y": position.1,
@@ -36370,7 +37237,10 @@ impl Game {
         // entry hook, not only travel_end_portal. Idempotent:
         // begin_first_fight fires once, re-stamps skip
         // unchanged cells. Packet pacing stays HeavyGate's.
-        if dimension == dimensions::DIM_END {
+        let in_main_world = self.players.get(&addr)
+            .map(|p| self.is_main_world(&p.world))
+            .unwrap_or(true);
+        if dimension == dimensions::DIM_END && in_main_world {
             self.ensure_end_entities();
         }
         // Remove old-dimension actors from the client; tell old
@@ -36385,7 +37255,9 @@ impl Game {
             .collect();
         for other_addr in &others {
             let other = self.players.get(other_addr).unwrap();
-            if other.dimension == old {
+            if other.dimension == old
+                && other.world == from_world
+            {
                 other.send_packet(remove_actor_packet(runtime));
                 removals.push(remove_actor_packet(other.runtime_id()));
             }
@@ -36444,10 +37316,14 @@ impl Game {
         // in tick_dimension_packets — the one-tick burst was
         // the End black screen. A new change replaces the plan.
         if dimension == dimensions::DIM_END {
-            // Vanilla regenerates the spawn platform on entry.
+            // Vanilla regenerates the spawn platform on
+            // entry, in the player's own world (an extra
+            // end world stamps its own platform, never
+            // main's).
+            let world = self.world_for(addr);
             for (pos, name) in dimensions::end_spawn_platform_cells() {
                 let runtime = registry().runtime_id(name, &[]);
-                self.world.set_block(
+                world.set_block(
                     pos.0, pos.1, pos.2, dimension, name, runtime);
             }
         }
@@ -36525,11 +37401,15 @@ impl Game {
                     }
                 }
                 DimensionChangeStep::WorldActors => {
+                    let my_world = self.players.get(&addr)
+                        .map(|p| p.world.clone())
+                        .unwrap_or_default();
                     let others: Vec<SocketAddr> = self.players
                         .values()
                         .filter(|p| p.addr != addr
                             && p.initialized
-                            && p.dimension == dimension)
+                            && p.dimension == dimension
+                            && p.world == my_world)
                         .map(|p| p.addr).collect();
                     let newcomer = {
                         let player =
@@ -36563,11 +37443,16 @@ impl Game {
                         }
                         batches.push(other_packets);
                     }
-                    let item_packets: Vec<Vec<u8>> = self
-                        .dims[dim_idx(dimension)].items.iter()
-                        .map(|entity| add_item_actor_packet(
-                            &entity.item_actor_state()))
-                        .collect();
+                    let item_packets: Vec<Vec<u8>> =
+                        if self.is_main_world(&my_world) {
+                            self.dims[dim_idx(dimension)]
+                                .items.iter()
+                                .map(|entity| add_item_actor_packet(
+                                    &entity.item_actor_state()))
+                                .collect()
+                        } else {
+                            Vec::new()
+                        };
                     if !item_packets.is_empty() {
                         batches.push(item_packets);
                     }
@@ -36688,8 +37573,9 @@ impl Game {
         let x = player.state.position.0.floor() as i32;
         let y = player.state.position.1.floor() as i32;
         let z = player.state.position.2.floor() as i32;
+        let world = self.world_arc_for_name(&player.world);
         for dy in [0, 1] {
-            let name = self.world.block_name(x, y + dy, z, player.dimension);
+            let name = world.block_name(x, y + dy, z, player.dimension);
             if matches!(
                 name.as_str(),
                 "minecraft:portal" | "minecraft:end_portal" | "minecraft:end_gateway"
@@ -36734,7 +37620,15 @@ impl Game {
         };
         match name.as_str() {
             "minecraft:end_portal" => self.travel_end_portal(addr),
-            "minecraft:end_gateway" => self.travel_gateway(addr),
+            // Gateway exits are a main-world store.
+            "minecraft:end_gateway" => {
+                if self.players.get(&addr)
+                    .map(|p| self.is_main_world(&p.world))
+                    .unwrap_or(false)
+                {
+                    self.travel_gateway(addr);
+                }
+            }
             _ => {
                 let ticks = {
                     let player = self.players.get_mut(&addr).unwrap();
@@ -36781,9 +37675,11 @@ impl Game {
         // are not indexed anywhere, so they cannot link).
         // find_destination_portal filters to live portal
         // blocks and applies the 128-block search radius.
-        let world = self.world.clone();
+        let world = self.world_for(addr);
+        let world_name = self.players.get(&addr)
+            .map(|p| p.world.clone()).unwrap_or_default();
         let name_at = |x: i32, y: i32, z: i32| world.block_name(x, y, z, dest);
-        let mut known: Vec<BlockPos> = self.world
+        let mut known: Vec<BlockPos> = world
             .edits[dim_idx(dest)].iter()
             .filter(|entry| entry.value().1 == "minecraft:portal")
             .map(|entry| *entry.key())
@@ -36804,12 +37700,13 @@ impl Game {
             None => {
                 let px = target.0.floor() as i32;
                 let pz = target.2.floor() as i32;
-                let py = dimensions::safe_portal_y(dest, px, pz, self.world.seed);
+                let py = dimensions::safe_portal_y(dest, px, pz, world.seed);
                 let (arrival, placements) =
                     dimensions::build_portal(px, py, pz, 'x', &name_at);
                 for ((x, y, z), name, runtime) in placements {
-                    self.world.set_block(x, y, z, dest, name, runtime);
-                    self.broadcast_block_update((x, y, z), dest);
+                    world.set_block(x, y, z, dest, name, runtime);
+                    self.broadcast_block_update_in(
+                        &world_name, &world, (x, y, z), dest);
                 }
                 ((arrival.0 as f32, arrival.1 as f32, arrival.2 as f32), true)
             }
@@ -36827,20 +37724,28 @@ impl Game {
     fn travel_end_portal(&mut self, addr: SocketAddr) {
         let dim = self.players.get(&addr).map(|p| p.dimension).unwrap_or(0);
         if dim == dimensions::DIM_END {
+            let (world_spawn, world_dim) = self.players
+                .get(&addr)
+                .and_then(|p| self.world_entry_settings(&p.world))
+                .map(|(_, _, _, spawn, dim)| {
+                    ((spawn[0] as f32, spawn[1] as f32,
+                      spawn[2] as f32), dim)
+                })
+                .unwrap_or((self.world_spawn, 0));
             let (spawn, mut spawn_dim) = {
                 let player = self.players.get(&addr).unwrap();
                 (
-                    player.spawnpoint.unwrap_or(self.world_spawn),
+                    player.spawnpoint.unwrap_or(world_spawn),
                     if player.spawnpoint.is_some() {
                         player.spawnpoint_dimension
                     } else {
-                        0
+                        world_dim
                     },
                 )
             };
             let spawn = if spawn_dim == dimensions::DIM_END {
-                spawn_dim = dimensions::DIM_OVERWORLD;
-                self.world_spawn
+                spawn_dim = world_dim;
+                world_spawn
             } else {
                 spawn
             };
@@ -36849,7 +37754,12 @@ impl Game {
             self.change_dimension(addr, spawn_dim, spawn, false, None, None, 100);
             self.fire_portal_after(addr, "end", spawn_dim, spawn);
         } else {
-            self.ensure_end_entities();
+            if self.players.get(&addr)
+                .map(|p| self.is_main_world(&p.world))
+                .unwrap_or(true)
+            {
+                self.ensure_end_entities();
+            }
             let (sx, sy, sz) = dimensions::END_SPAWN_PLATFORM;
             let arrival = (sx as f32 + 0.5, sy as f32 + 1.0,
                            sz as f32 + 0.5);
@@ -37593,6 +38503,7 @@ impl Game {
             self.gamerule_bool("dotiledrops", true);
         for cell in destroyed {
             self.remove_block_partner(
+                &self.main_world.clone(), &self.world.clone(),
                 cell.pos, &cell.name, cell.runtime,
                 dimensions::DIM_END);
             let centre = [
@@ -38886,6 +39797,21 @@ impl Game {
     /// command/explosion): enqueue neighbour/scheduled checks and
     /// recompute the redstone network around it. Engine writes made
     /// during the recompute are broadcast here.
+    /// Block-tick/redstone/light/POI/portal-ignite are
+    /// main-world engines; extra-world block changes do
+    /// not notify them (honest multiworld limit).
+    fn notify_block_changed_in(
+        &mut self,
+        world_name: &str,
+        dim: i32,
+        pos: BlockPos,
+    ) {
+        if !self.is_main_world(world_name) {
+            return;
+        }
+        self.notify_block_changed(dim, pos);
+    }
+
     fn notify_block_changed(&mut self, dim: i32, pos: BlockPos) {
         self.bamboo_sapling_above_changed(dim, pos);
         self.light_cache.invalidate(dim, pos);
@@ -42695,7 +43621,7 @@ impl Game {
                 })
                 .unwrap_or(false);
             if needs_physics {
-                let world = self.world.clone();
+                let world = self.world_for(addr);
                 if let Some(player) = self.players.get_mut(&addr) {
                     player.physics_step_state_aware(&*world, None);
                 }
@@ -43650,8 +44576,14 @@ impl Game {
                 && self.gamerule_bool("firedamage", true),
             do_insomnia: self.gamerule_bool("doinsomnia", true),
         };
-        let world = self.world.clone();
-        let difficulty = self.difficulty;
+        let world = self.world_for(addr);
+        // Per-world difficulty drives survival (peaceful
+        // regen/starvation); mob-side difficulty stays the
+        // main world's (entities are main-only).
+        let difficulty = self.players.get(&addr)
+            .and_then(|p| self.world_entry_settings(&p.world))
+            .map(|(_, d, _, _, _)| d)
+            .unwrap_or(self.difficulty);
         // Velors fluid_box: refresh the boat vehicle the passenger
         // fluid box trims against (player::tick_survival consumes
         // it). Submerged is boats::Submersion::hull_under_water
@@ -43863,7 +44795,13 @@ impl Game {
     }
 
     fn player_views(&self) -> Vec<PlayerView> {
-        self.players.values().map(|p| p.view()).collect()
+        // Entity systems (mob AI, spawners, item/XP pickup)
+        // are main-world only: an extra-world player at the
+        // same coordinates must not be targeted, picked up
+        // for, or spawned around.
+        self.players.values()
+            .filter(|p| self.is_main_world(&p.world))
+            .map(|p| p.view()).collect()
     }
 
     fn addr_by_runtime(&self, runtime_id: i64) -> Option<SocketAddr> {
@@ -46604,7 +47542,7 @@ impl Game {
         if let Some(player) = self.players.get(&addr) {
             player.send_packet(packet.clone());
         }
-        self.broadcast(packet, Some(addr), Some(dim));
+        self.broadcast_from_player(addr, packet, dim);
     }
 
     fn apply_effect_player(
@@ -46931,7 +47869,8 @@ impl Game {
         // becoming visible, not for every mob every call.
         let vis_distance = self.config().entity_visibility_distance;
         let addrs: Vec<SocketAddr> = self.players.values()
-            .filter(|p| p.spawned && p.dimension == dim)
+            .filter(|p| p.spawned && p.dimension == dim
+                && self.is_main_world(&p.world))
             .filter(|p| {
                 if !staggered {
                     return true;
@@ -47044,8 +47983,24 @@ impl Game {
         if let Some(target) = self.addr_by_runtime(mob_id) {
             if target != addr {
                 let cfg = self.config();
-                let pvp_enabled =
-                    cfg.pvp && self.gamerule_bool("pvp", true);
+                // Per-world PvP + same-world requirement: a
+                // player in another world at the same
+                // coordinates is not a PvP target.
+                let same_world = match (
+                    self.players.get(&addr),
+                    self.players.get(&target),
+                ) {
+                    (Some(a), Some(t)) => a.world == t.world,
+                    _ => false,
+                };
+                let world_pvp = self.players.get(&addr)
+                    .and_then(|p| {
+                        self.world_entry_settings(&p.world)
+                    })
+                    .map(|(_, _, pvp, _, _)| pvp)
+                    .unwrap_or(true);
+                let pvp_enabled = same_world && world_pvp
+                    && cfg.pvp && self.gamerule_bool("pvp", true);
                 let (attacker, target_view) = match (
                     self.players.get(&addr),
                     self.players.get(&target),
@@ -48136,6 +49091,31 @@ impl Game {
                         messages: vec![(false, e)],
                         effects: Vec::new(),
                     },
+                };
+            }
+        }
+        {
+            // Multiworld guard: block-editing commands act
+            // on the main world; from an extra world they
+            // would silently edit main at the same
+            // coordinates, so refuse honestly instead.
+            let head = command_line.trim()
+                .trim_start_matches('/')
+                .split_whitespace().next()
+                .unwrap_or("").to_lowercase();
+            if matches!(head.as_str(),
+                        "setblock" | "fill" | "clone"
+                        | "fillbiome" | "setworldspawn")
+                && self.players.get(&addr)
+                    .map(|p| !self.is_main_world(&p.world))
+                    .unwrap_or(false)
+            {
+                return commands::CommandResult {
+                    success: false,
+                    messages: vec![(false, format!(
+                        "/{head} edits the main world and is \
+                         not available inside an extra world"))],
+                    effects: Vec::new(),
                 };
             }
         }
@@ -55375,21 +56355,24 @@ mod movement_coalescer_tests {
     #[test]
     fn one_batch_per_recipient_excluding_self_dimension_unspawned() {
         let actors = vec![
-            (addr(1), 0, pkt(1)),
-            (addr(2), 0, pkt(2)),
-            (addr(3), -1, pkt(3)),
+            (addr(1), 0, "world".into(), pkt(1)),
+            (addr(2), 0, "world".into(), pkt(2)),
+            (addr(3), -1, "world".into(), pkt(3)),
+            // Same dimension, other world: invisible here.
+            (addr(6), 0, "lobby".into(), pkt(6)),
         ];
         let recipients = vec![
-            (addr(1), 0, true),
-            (addr(2), 0, true),
-            (addr(3), -1, true),
-            (addr(4), 0, false),
-            (addr(5), 0, true),
+            (addr(1), 0, "world".into(), true),
+            (addr(2), 0, "world".into(), true),
+            (addr(3), -1, "world".into(), true),
+            (addr(4), 0, "world".into(), false),
+            (addr(5), 0, "world".into(), true),
+            (addr(7), 0, "lobby".into(), true),
         ];
         let batches = movement_batches(&actors, &recipients);
         // addr(4) unspawned: no batch. addr(3) alone in
         // its dimension: no batch (only itself moved).
-        assert_eq!(batches.len(), 3);
+        assert_eq!(batches.len(), 4);
         let bytes = |b: &Vec<SharedPacket>| {
             b.iter().map(|p| p[0]).collect::<Vec<_>>()
         };
@@ -55399,15 +56382,20 @@ mod movement_coalescer_tests {
         assert_eq!(bytes(&batches[1].1), vec![1]);
         assert_eq!(batches[2].0, addr(5));
         assert_eq!(bytes(&batches[2].1), vec![1, 2]);
+        // Lobby recipient sees only the lobby actor.
+        assert_eq!(batches[3].0, addr(7));
+        assert_eq!(bytes(&batches[3].1), vec![6]);
     }
 
     #[test]
     fn batch_shares_actor_packet_allocations() {
-        let actors = vec![(addr(1), 0, pkt(7))];
-        let recipients = vec![(addr(2), 0, true), (addr(3), 0, true)];
+        let actors = vec![(addr(1), 0, "world".into(), pkt(7))];
+        let recipients = vec![
+            (addr(2), 0, "world".into(), true),
+            (addr(3), 0, "world".into(), true)];
         let batches = movement_batches(&actors, &recipients);
         assert_eq!(batches.len(), 2);
         assert!(Arc::ptr_eq(&batches[0].1[0], &batches[1].1[0]));
-        assert!(Arc::ptr_eq(&batches[0].1[0], &actors[0].2));
+        assert!(Arc::ptr_eq(&batches[0].1[0], &actors[0].3));
     }
 }
