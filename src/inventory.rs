@@ -2690,17 +2690,16 @@ pub fn creative_catalog_stacks() -> Vec<ItemStack> {
     creative_catalog().iter().map(|e| e.stack()).collect()
 }
 
-/// Creative entry templates currently sent by packets (old registry
-/// dump until the 072-creative packets hook lands). Kept so entry
-/// ids the client echoes back still resolve against what was sent.
+/// Storage order (entry id = index + 1), including state forms.
 pub fn creative_content_list() -> &'static [ItemStack] {
     creative_items()
 }
 
-/// Sent list in exact vanilla catalog order (072-creative hook
-/// landed: packets::creative_items is the catalog, so no re-sort).
+/// Same presentation order as the CreativeContent packet.
 pub fn creative_content_list_sorted() -> Vec<ItemStack> {
-    creative_items().to_vec()
+    let items = creative_items();
+    packets::creative_menu().iter()
+        .map(|&(i, _)| items[i].clone()).collect()
 }
 
 /// Python `_in_creative`, now vanilla-truth: catalog membership.
@@ -9138,8 +9137,9 @@ mod tests {
     #[test]
     fn creative_sorted_grouped() {
         let list = creative_content_list_sorted();
-        assert_eq!(list.len(), creative_content_list().len());
-        let cats: Vec<i32> = list.iter().map(|s| creative_category(&s.name)).collect();
+        assert_eq!(list.len(), packets::creative_menu().len());
+        let cats: Vec<_> = packets::creative_menu().iter()
+            .map(|row| row.1).collect();
         assert!(cats.windows(2).all(|w| w[0] <= w[1]));
     }
 }

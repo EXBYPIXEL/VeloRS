@@ -2378,7 +2378,7 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Modules (modular toggles)", "end-enabled", "The End dimension. Off = end chunks generate as void. allow-end is accepted as an alias."),
     ("Modules (modular toggles)", "plugins-enabled", "Load plugins from plugins/ at startup (Rust/Python/Go/PHP, see docs/PLUGINS.md). Manage with /plugins. Changing it needs a restart (/reload does not load/unload the plugin manager)."),
     ("Modules (modular toggles)", "datapacks-enabled", "Scan-only: count datapacks/ entries at startup/reload; datapacks are NOT loaded yet (later phase). false disables the scan."),
-    ("Modules (modular toggles)", "resource-packs-enabled", "Scan-only: count resource_packs/ entries at startup/reload; packs are NOT sent to clients yet (later phase). false disables the scan."),
+    ("Modules (modular toggles)", "resource-packs-enabled", "Scan resource_packs/ and offer served/server.mcpack to 1.21.50 clients at startup. This does not serve other files. Restart to apply pack changes."),
     ("Modules (modular toggles)", "behavior-packs-enabled", "Scan-only: count behavior_packs/ entries at startup/reload; packs are NOT loaded yet (later phase). false disables the scan."),
     ("Gameplay", "pvp", "Players can damage each other (also gamerule pvp). Double-gated (this key AND the gamerule): false here always blocks, true can be vetoed by the persisted gamerule at startup on an existing world; /reload re-seeds from this file."),
     ("Gameplay", "hunger-enabled", "Hunger/saturation drain and starvation. Off = hunger stays full."),
@@ -4718,10 +4718,9 @@ pub const LAYOUT_FOLDERS: &[(&str, &str)] = &[
       recipes). Scanned at startup and on /reload; loading lands in \
       a later phase. Disable scanning with datapacks-enabled=false.\n"),
     ("resource_packs",
-     "# resource_packs/\n\nBedrock resource packs (.mcpack or unpacked \
-      folders with manifest.json) to send to joining clients. \
-      Scanned at startup and on /reload; sending lands in a later \
-      phase. Disable with resource-packs-enabled=false.\n"),
+     "# resource_packs/\n\nFor 1.21.50 clients, place one optional texture \
+      pack at served/server.mcpack (16 MiB maximum) and restart. \
+      Disable with resource-packs-enabled=false. Other files stay local.\n"),
     ("behavior_packs",
      "# behavior_packs/\n\nBedrock behavior packs (.mcpack or unpacked \
       folders with manifest.json): custom entities, items, blocks. \
@@ -9733,9 +9732,7 @@ mod tests {
         }
         assert!(d.parse_only_non_default_keys().is_empty(),
                 "{:?}", d.parse_only_non_default_keys());
-        for key in ["datapacks-enabled",
-                    "resource-packs-enabled",
-                    "behavior-packs-enabled"] {
+        for key in ["datapacks-enabled", "behavior-packs-enabled"] {
             let comment = PROPERTIES.iter()
                 .find(|(_, k, _)| *k == key).unwrap().2;
             assert!(comment.starts_with("Scan-only:"),

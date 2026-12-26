@@ -5377,11 +5377,8 @@ fn creative_items_with_substitutes() -> Vec<ItemStack> {
 }
 
 pub fn creative_items() -> &'static [ItemStack] {
-    // 072-creative: exact vanilla catalog (1713 entries, menu
-    // order, meta + block-state form + NBT form per entry).
-    // Protocol 766 CreativeContent has no group field; packet
-    // order IS the in-tab order, so catalog order is the fix
-    // for the messy/textureless menu. Entry id = index + 1.
+    // Stable storage order. CreativeCreate echoes these ids even
+    // when the presentation order is different.
     CREATIVE_ITEMS.get_or_init(creative_items_with_substitutes)
 }
 
@@ -5389,7 +5386,49 @@ pub fn creative_item(entry_id: u64) -> Option<&'static ItemStack> {
     if entry_id == 0 {
         return None;
     }
-    creative_items().get((entry_id - 1) as usize)
+    creative_items().get(usize::try_from(entry_id - 1).ok()?)
+}
+
+/// (Template index, vanilla tab index). Keep state-only blocks
+/// addressable by existing ids, but out of the item picker.
+pub(crate) fn creative_menu() -> &'static [(usize, usize)] {
+    use crate::inventory::{creative_catalog, creative_catalog_index};
+    static MENU: OnceLock<Vec<(usize, usize)>> = OnceLock::new();
+    MENU.get_or_init(|| {
+        let catalog = creative_catalog();
+        let mut rows = Vec::with_capacity(creative_items().len());
+        for (index, stack) in creative_items().iter().enumerate() {
+            let anchor = if index < catalog.len() {
+                index
+            } else {
+                let Some(original) =
+                    substitute_original_from_nbt(stack.nbt.as_deref())
+                else { continue };
+                if original.ends_with("_double_slab")
+                    || original.ends_with("_standing_sign")
+                    || original.ends_with("_wall_sign")
+                    || original.ends_with("_wall_hanging_sign")
+                {
+                    continue;
+                }
+                // Follow the closest vanilla item. A carpet is
+                // only the visual fallback for leaf litter.
+                let analogue = match original.as_str() {
+                    "minecraft:leaf_litter" => "minecraft:pink_petals",
+                    "minecraft:poplar_sign" => "minecraft:pale_oak_sign",
+                    _ => stack.name.as_str(),
+                };
+                let Some(rank) = creative_catalog_index(analogue)
+                else { continue };
+                rank
+            };
+            rows.push((anchor, index));
+        }
+        rows.sort_unstable();
+        rows.into_iter().map(|(anchor, index)| {
+            (index, catalog[anchor].category as usize - 1)
+        }).collect()
+    })
 }
 
 /// CreativeContent (766): varuint count, each entry = entryId varuint +
@@ -5405,8 +5444,9 @@ pub fn creative_content_packet() -> Vec<u8> {
         let items = creative_items();
         let mut w = Writer::with_capacity(64_000);
         w.packet(PK_CREATIVE_CONTENT);
-        w.varuint(items.len() as u64);
-        for (i, stack) in items.iter().enumerate() {
+        w.varuint(creative_menu().len() as u64);
+        for &(i, _) in creative_menu() {
+            let stack = &items[i];
             w.varuint(i as u64 + 1);
             // Menu entries are single items on the wire: the
             // template count is the max stack size (the staged
@@ -7692,6 +7732,8 @@ enum TxStyle {
 pub const USE_ITEM_ACTION_CLICK_BLOCK: i64 = 0;
 pub const USE_ITEM_ACTION_BREAK_BLOCK: i64 = 2;
 pub const TRIGGER_TYPE_SIMULATION_TICK: u64 = 2;
+/// CompletedUsingItem.UseMethod (protocol 766).
+pub const USE_METHOD_SHOOT: i32 = 5;
 pub const CLIENT_PREDICTION_SUCCESS: u64 = 1;
 pub const USE_ON_ENTITY_ACTION_ATTACK: u64 = 1;
 pub const RELEASE_ITEM_ACTION_CONSUME: i64 = 1;
@@ -10696,89 +10738,31 @@ mod tests {
         let packet = creative_content_packet();
         let mut r = Reader::new(&packet);
         assert_eq!(r.varuint(), Some(PK_CREATIVE_CONTENT));
-        assert_eq!(r.varuint(), Some(items.len() as u64));
+        assert_eq!(r.varuint(), Some(creative_menu().len() as u64));
     }
 
     #[test]
     fn creative_sorted_by_gameplay_key() {
-        // 072-creative: entry ids follow the exact vanilla catalog
-        // order (1713 entries, first oak_planks); the inventory-side
-        // sorted view is the same list.
         let items = creative_items();
-        assert_eq!(items.len(), 1713);
-        assert_eq!(items[0].name, "minecraft:oak_planks");
         let catalog = crate::inventory::creative_catalog();
+        assert_eq!(catalog.len(), 1713);
+        assert!(items.len() > catalog.len());
+        assert_eq!(items[0].name, "minecraft:oak_planks");
         assert!(items.iter().zip(catalog.iter()).all(|(a, b)| {
             a.name == b.name && a.meta == b.meta
                 && a.block_runtime_id == b.block_runtime_id()
                 && a.nbt.is_some() == b.nbt_b64.is_some()
         }));
         let sorted = crate::inventory::creative_content_list_sorted();
-        assert_eq!(sorted.len(), items.len());
-        assert!(sorted
-            .iter()
-            .zip(items.iter())
-            .all(|(a, b)| a.name == b.name && a.meta == b.meta));
+        assert_eq!(sorted.len(), creative_menu().len());
+        for (stack, &(i, _)) in sorted.iter().zip(creative_menu()) {
+            assert_eq!(stack.name, items[i].name);
+            assert_eq!(stack.meta, items[i].meta);
+            assert_eq!(stack.nbt, items[i].nbt);
+        }
     }
 
-    #[test]
-    fn bh_creative_content_full_wire_decode() {
-        // Decode EVERY entry in wire order: sequential entry
-        // ids (the ids CreativeCreate echoes back), a real
-        // (non-air) numeric id, count/meta/block-runtime
-        // matching the catalog template, and a well-formed
-        // extra-data envelope. A single unknown item name
-        // would encode as air (id 0, no following fields) and
-        // desync the rest of the menu; header-only checks
-        // cannot see that.
-        let items = creative_items();
-        let packet = creative_content_packet();
-        assert_eq!(heavy_packet_kind(&packet),
-                   Some(HeavyPacket::Big));
-        let mut r = Reader::new(&packet);
-        assert_eq!(r.varuint(), Some(PK_CREATIVE_CONTENT));
-        assert_eq!(r.varuint(), Some(items.len() as u64));
-        for (i, stack) in items.iter().enumerate() {
-            assert_eq!(r.varuint(), Some(i as u64 + 1),
-                       "entry id at index {i}");
-            let nid = r.varint().expect("numeric id");
-            assert_ne!(nid, 0,
-                       "{} encodes as air", stack.name);
-            assert_eq!(nid, stack.numeric_id() as i64,
-                       "{}", stack.name);
-            assert!(stack.count > 0, "{}", stack.name);
-            // Wire count is always 1 (menu entry), whatever
-            // the template's staged stack size is.
-            assert_eq!(r.le16(), Some(1),
-                       "{}", stack.name);
-            assert_eq!(r.varuint(), Some(stack.meta as u64),
-                       "{}", stack.name);
-            assert_eq!(r.varint(),
-                       Some(stack_block_runtime_id(stack) as i64),
-                       "{}", stack.name);
-            let extra_len = r.varuint().expect("extra len") as usize;
-            let extra = r.bytes(extra_len).expect("extra data");
-            // Envelope: [00 00 | FF FF 01 + LE-NBT] + 8B
-            // can-place/can-destroy (+ 8B shield tick).
-            let shield = stack.name == "minecraft:shield";
-            if extra.starts_with(&[0xFF, 0xFF, 0x01]) {
-                assert!(extra.len() > 3 + 8, "{}", stack.name);
-            } else {
-                assert_eq!(extra.len(),
-                           if shield { 18 } else { 10 },
-                           "{}", stack.name);
-                assert!(extra.iter().all(|b| *b == 0),
-                        "{}", stack.name);
-            }
-            // Entry id resolves back to this exact template.
-            assert_eq!(creative_item(i as u64 + 1)
-                           .map(|t| t.name.as_str()),
-                       Some(stack.name.as_str()));
-        }
-        assert_eq!(r.remaining(), 0,
-                   "trailing bytes after CreativeContent");
-        assert!(creative_item(items.len() as u64 + 1).is_none());
-    }
+
 
     // --- CraftingData decoding, mirroring gophertunnel v1.43.0 ---
     fn skip_descriptor(r: &mut Reader) {
@@ -15291,5 +15275,93 @@ mod tests {
         let flags_ext: i64 = entries[1].2.parse().unwrap();
         assert_ne!(flags_ext & (1 << (72 - 64)), 0);
         assert_eq!(flags_ext & (1 << (76 - 64)), 0);
+    }
+}
+
+
+#[cfg(test)]
+mod creative_menu_tests {
+    use super::*;
+
+    #[test]
+    fn menu_preserves_vanilla_ids_and_groups_substitutes() {
+        let menu = creative_menu();
+        assert!(menu.windows(2).all(|pair| pair[0].1 <= pair[1].1));
+        let base = crate::inventory::creative_catalog().len();
+        let ids: Vec<_> = menu.iter().map(|row| row.0).collect();
+        assert_eq!(ids.iter().copied().filter(|&i| i < base)
+            .collect::<Vec<_>>(), (0..base).collect::<Vec<_>>());
+        let shown: std::collections::HashSet<_> = ids.iter().copied().collect();
+        assert_eq!(shown.len(), ids.len());
+        for (i, stack) in creative_items().iter().enumerate().skip(base) {
+            let name = substitute_original_from_nbt(stack.nbt.as_deref()).unwrap();
+            let internal = ["_double_slab", "_standing_sign", "_wall_sign",
+                "_wall_hanging_sign"].iter().any(|suffix| name.ends_with(suffix));
+            assert_eq!(shown.contains(&i), !internal, "{name}");
+            if name == "minecraft:leaf_litter" {
+                assert!(menu.contains(&(i, 1)));
+            }
+        }
+        assert!(creative_item(u64::MAX).is_none());
+    }
+
+    #[test]
+    fn bh_creative_content_full_wire_decode() {
+        // Decode EVERY entry in wire order: stable entry
+        // ids (the ids CreativeCreate echoes back), a real
+        // (non-air) numeric id, count/meta/block-runtime
+        // matching the catalog template, and a well-formed
+        // extra-data envelope. A single unknown item name
+        // would encode as air (id 0, no following fields) and
+        // desync the rest of the menu; header-only checks
+        // cannot see that.
+        let items = creative_items();
+        let packet = creative_content_packet();
+        assert_eq!(heavy_packet_kind(&packet),
+                   Some(HeavyPacket::Big));
+        let mut r = Reader::new(&packet);
+        assert_eq!(r.varuint(), Some(PK_CREATIVE_CONTENT));
+        assert_eq!(r.varuint(), Some(creative_menu().len() as u64));
+        for &(i, _) in creative_menu() {
+            let stack = &items[i];
+            assert_eq!(r.varuint(), Some(i as u64 + 1),
+                       "entry id at index {i}");
+            let nid = r.varint().expect("numeric id");
+            assert_ne!(nid, 0,
+                       "{} encodes as air", stack.name);
+            assert_eq!(nid, stack.numeric_id() as i64,
+                       "{}", stack.name);
+            assert!(stack.count > 0, "{}", stack.name);
+            // Wire count is always 1 (menu entry), whatever
+            // the template's staged stack size is.
+            assert_eq!(r.le16(), Some(1),
+                       "{}", stack.name);
+            assert_eq!(r.varuint(), Some(stack.meta as u64),
+                       "{}", stack.name);
+            assert_eq!(r.varint(),
+                       Some(stack_block_runtime_id(stack) as i64),
+                       "{}", stack.name);
+            let extra_len = r.varuint().expect("extra len") as usize;
+            let extra = r.bytes(extra_len).expect("extra data");
+            // Envelope: [00 00 | FF FF 01 + LE-NBT] + 8B
+            // can-place/can-destroy (+ 8B shield tick).
+            let shield = stack.name == "minecraft:shield";
+            if extra.starts_with(&[0xFF, 0xFF, 0x01]) {
+                assert!(extra.len() > 3 + 8, "{}", stack.name);
+            } else {
+                assert_eq!(extra.len(),
+                           if shield { 18 } else { 10 },
+                           "{}", stack.name);
+                assert!(extra.iter().all(|b| *b == 0),
+                        "{}", stack.name);
+            }
+            // Entry id resolves back to this exact template.
+            assert_eq!(creative_item(i as u64 + 1)
+                           .map(|t| t.name.as_str()),
+                       Some(stack.name.as_str()));
+        }
+        assert_eq!(r.remaining(), 0,
+                   "trailing bytes after CreativeContent");
+        assert!(creative_item(items.len() as u64 + 1).is_none());
     }
 }

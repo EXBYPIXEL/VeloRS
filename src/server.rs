@@ -45,6 +45,7 @@ use serde_json::{json, Value as Json};
 use crate::raknet::{monotonic_now, Connection, ConnectionEvent, RakNetServer};
 use crate::redstone::RedstoneEngine;
 use crate::registry::{air_hash, registry, StateValue};
+use crate::resource_pack::{ResourcePack, Transfer};
 use crate::structures;
 use crate::villager::{
     bedrock_trade_price, HeroDiscount, PoiEviction, PoiManager,
@@ -7764,6 +7765,11 @@ struct Game {
     swing_gates: HashMap<SocketAddr,
         crate::animations::SwingGate>,
     use_start_tick: HashMap<SocketAddr, u64>,
+    // Bind timed use to the server's hand, including same-slot
+    // replacements. Never trust a client-supplied stack id.
+    timed_hand: HashMap<SocketAddr, (usize, i64, i16)>,
+    resource_pack: Option<ResourcePack>,
+    pack_transfers: HashMap<SocketAddr, Transfer>,
     /// Attached elytra-boost rockets per player:
     /// (rocket actor id, `velors_gameplay::fireworks`
     /// `BedrockRocket::launched_attached` state), ticked by
@@ -9450,7 +9456,17 @@ impl Game {
                      chest already has loot state", cpos));
             }
         }
+        let resource_pack = if cfg.resource_packs_enabled {
+            ResourcePack::load(&cfg.data_dir).unwrap_or_else(|e| {
+                log_line(format!("[!] ignoring server.mcpack: {e}"));
+                None
+            })
+        } else {
+            None
+        };
         let game = Game {
+            resource_pack,
+            pack_transfers: HashMap::new(),
             default_gamemode: cfg.gamemode,
             shared,
             world,
@@ -9608,6 +9624,7 @@ impl Game {
             use_pose: HashMap::new(),
             swing_gates: HashMap::new(),
             use_start_tick: HashMap::new(),
+            timed_hand: HashMap::new(),
             attached_fireworks: HashMap::new(),
             emit_edge_gate: EmitEdgeGate::default(),
             player_session_gen: HashMap::new(),
@@ -9772,7 +9789,7 @@ impl Game {
         // 072-plugin snapshot feed: active effects.
         // 072-wave2-C snapshot feed: pose flags (player.pose).
         record["pose"] = json!({
-            "using_item": p.eating.is_some(),
+            "using_item": p.use_item_meta().using_item,
             "blocking": p.blocking,
             "sleeping": p.sleeping,
             "gliding": p.state.gliding,
@@ -14654,7 +14671,9 @@ impl Game {
         self.use_pose.remove(&addr);
         self.swing_gates.remove(&addr);
         self.use_start_tick.remove(&addr);
+        self.timed_hand.remove(&addr);
         self.attached_fireworks.remove(&addr);
+        self.pack_transfers.remove(&addr);
         self.dismount_vehicle(addr, false);
         self.forget_open_container(addr);
         // Plugin event: player.quit (after, observe-only).
@@ -15127,46 +15146,47 @@ impl Game {
                 }
             }
             PK_LOGIN => self.handle_login(addr, payload),
+            PK_RESOURCE_PACK_CHUNK_REQUEST => {
+                let Some(player) = self.players.get(&addr)
+                    .filter(|p| p.phase == PlayerStateKind::Packs)
+                else { return };
+                if let (Some(pack), Some(state)) = (
+                    &self.resource_pack, self.pack_transfers.get_mut(&addr),
+                ) {
+                    if let Some(data) = pack.chunk(state, payload) {
+                        player.send_packet(data);
+                    }
+                }
+            }
             PK_RESOURCE_PACK_CLIENT_RESPONSE => {
                 let Some(&status) = payload.first() else { return };
-                // BH-laneH: only in the packs phase. A
-                // duplicate COMPLETED response used to resend
-                // the whole pre-spawn burst (StartGame +
-                // identifiers + skin) mid-game.
-                if self.players.get(&addr)
-                    .map(|p| p.phase != PlayerStateKind::Packs)
-                    .unwrap_or(true)
-                {
-                    return;
-                }
-                match status {
-                    3 => {
-                        // HAVE_ALL_PACKS
-                        if let Some(player) = self.players.get(&addr) {
-                            let protocol = player
-                                .adapter
-                                .as_ref()
-                                .map(|a| a.protocol())
-                                .unwrap_or(PROTOCOL_VERSION);
-                            player.send_packet(
-                                multiprotocol::resource_pack_stack_packet_for(
-                                    protocol,
-                                ),
-                            );
-                        }
+                // A duplicate COMPLETED must never resend StartGame.
+                let Some(player) = self.players.get(&addr)
+                    .filter(|p| p.phase == PlayerStateKind::Packs)
+                else { return };
+                let pack_id = self.resource_pack.as_ref()
+                    .filter(|_| self.pack_transfers.contains_key(&addr))
+                    .map(|p| p.id.clone());
+                if status == 4 {
+                    self.pack_transfers.remove(&addr);
+                    self.send_pre_spawn(addr);
+                } else if let (Some(pack), Some(state)) = (
+                    &self.resource_pack, self.pack_transfers.get_mut(&addr),
+                ) {
+                    if let Some(reply) = pack.response(state, payload) {
+                        player.send_packet(reply);
                     }
-                    4 => self.send_pre_spawn(addr), // COMPLETED
-                    _ => {}
+                } else if status == 3 {
+                    let protocol = player.adapter.as_ref()
+                        .map(|a| a.protocol()).unwrap_or(PROTOCOL_VERSION);
+                    player.send_packet(
+                        multiprotocol::resource_pack_stack_packet_for(protocol));
                 }
-                // BH wave2 player.resource_pack_status
-                // (after-only; pack_id null, no packs served).
-                // Fired after the status match so it can never
-                // delay send_pre_spawn / the heavy stagger.
                 self.fire_next_wave_after(
                     "player.resource_pack_status", json!({
                         "player": self.plugin_player_json(addr),
                         "status": status,
-                        "pack_id": Json::Null,
+                        "pack_id": pack_id,
                     }));
             }
             PK_EMOTE => {
@@ -15671,8 +15691,15 @@ impl Game {
             .as_ref()
             .map(|a| a.protocol())
             .unwrap_or(PROTOCOL_VERSION);
-        player.send_packet(
-            multiprotocol::resource_packs_info_packet_for(protocol));
+        if let Some(pack) = self.resource_pack.as_ref()
+            .filter(|_| protocol == PROTOCOL_VERSION)
+        {
+            self.pack_transfers.insert(addr, Transfer::Offered);
+            player.send_packet(pack.info());
+        } else {
+            player.send_packet(
+                multiprotocol::resource_packs_info_packet_for(protocol));
+        }
         if let Some(voxel) =
             multiprotocol::voxel_shapes_packet_for(protocol)
         {
@@ -17871,6 +17898,9 @@ impl Game {
                 return;
             }
         }
+        if old_slot != slot {
+            self.cancel_timed_use(addr);
+        }
         let (packet, dim) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -19202,6 +19232,14 @@ impl Game {
     }
 
     fn handle_inventory_transaction(&mut self, addr: SocketAddr, payload: &[u8]) {
+        let txn = match parse_inventory_transaction(payload) {
+            Ok(txn) => txn,
+            Err(e) => {
+                log_line(format!("[!] bad InventoryTransaction: {}", e));
+                self.sync_inventory(addr);
+                return;
+            }
+        };
         // 072-gamemode: spectator cannot modify inventory, but
         // UseItem/UseOnEntity/Release transactions still flow
         // (their own guards apply). Only normal (type 0) is
@@ -19210,9 +19248,7 @@ impl Game {
             !inventory::gameplay::gamemode_rules(p.state.gamemode)
                 .can_modify_inventory
         }).unwrap_or(false)
-            && parse_inventory_transaction(payload)
-                .map(|t| t.transaction_type == 0)
-                .unwrap_or(false)
+            && txn.transaction_type == 0
         {
             self.sync_inventory(addr);
             return;
@@ -19227,18 +19263,31 @@ impl Game {
             if ev.get("cancelled").and_then(|c| c.as_bool())
                 .unwrap_or(false)
             {
+                if let Some(TransactionData::Release(data)) = &txn.data {
+                    if self.players.get(&addr).is_some_and(|p|
+                        data.hotbar_slot == p.inv.selected_slot as i64)
+                    {
+                        self.cancel_timed_use(addr);
+                    }
+                }
                 self.sync_inventory(addr);
                 return;
             }
         }
-        let txn = match parse_inventory_transaction(payload) {
-            Ok(txn) => txn,
-            Err(e) => {
-                log_line(format!("[!] bad InventoryTransaction: {}", e));
-                self.sync_inventory(addr);
-                return;
+        // Release describes the hand used earlier. A delayed
+        // release must never select a slot or end another slot's use.
+        if let Some(TransactionData::Release(data)) = &txn.data {
+            let valid = self.players.get(&addr).is_some_and(|p|
+                data.hotbar_slot == p.inv.selected_slot as i64);
+            if valid {
+                self.release_item(addr);
             }
-        };
+            if txn.request_id != 0 {
+                self.send_legacy_response(
+                    addr, txn.request_id, &txn.changed_slots, valid);
+            }
+            return;
+        }
         // Legacy normal transaction while a block container is
         // open: ONE whole-transaction call across the player /
         // container boundary (inventory.rs SERVER OWED contract
@@ -22129,6 +22178,7 @@ impl Game {
     }
 
     fn open_main_inventory(&mut self, addr: SocketAddr) {
+        self.cancel_timed_use(addr);
         let Some(player) = self.players.get_mut(&addr) else {
             return;
         };
@@ -27847,6 +27897,13 @@ impl Game {
         // UseTick phase anchor: a fresh use (or kind change;
         // same-kind repeats returned above) starts now.
         self.use_start_tick.insert(addr, self.total_ticks);
+        if let Some(p) = self.players.get(&addr) {
+            if p.bow_draw_tick.is_some() || p.eating.is_some() {
+                if let Some(hand) = Self::hand_identity(p) {
+                    self.timed_hand.insert(addr, hand);
+                }
+            }
+        }
         let entry = self.use_pose.entry(addr)
             .or_insert((PoseState::living(), kind, false));
         let before = entry.0.flags();
@@ -27872,6 +27929,7 @@ impl Game {
         use crate::animations::CueTrigger;
         let (mut pose, kind, _) = self.use_pose.remove(&addr)?;
         self.use_start_tick.remove(&addr);
+        self.timed_hand.remove(&addr);
         pose.clear_use();
         let (runtime, pos, dim) = self.players.get(&addr)
             .map(|p| (p.runtime_id(), p.state.position,
@@ -27893,6 +27951,7 @@ impl Game {
     {
         let (mut pose, kind, _) = self.use_pose.remove(&addr)?;
         self.use_start_tick.remove(&addr);
+        self.timed_hand.remove(&addr);
         pose.clear_use();
         self.broadcast_pose(addr);
         Some(kind)
@@ -28589,6 +28648,19 @@ impl Game {
     // -- placing / using items ----------------------------------------------
 
     fn handle_use_item_data(&mut self, addr: SocketAddr, data: &UseItemData) {
+        self.check_timed_use(addr);
+        // A queued held-button repeat after release must not
+        // re-arm a bow or switch the hotbar back to the old slot.
+        if data.action == 1 && data.trigger == TRIGGER_TYPE_SIMULATION_TICK {
+            if let Some(p) = self.players.get(&addr) {
+                if data.hotbar_slot != p.inv.selected_slot as i64
+                    || p.inv.held_item().is_some_and(|s| matches!(
+                        s.name.as_str(), "minecraft:bow" | "minecraft:crossbow"))
+                {
+                    return;
+                }
+            }
+        }
         if (0..=8).contains(&data.hotbar_slot) {
             let current = self
                 .players
@@ -28597,6 +28669,11 @@ impl Game {
                 .unwrap_or(0);
             if data.hotbar_slot as usize != current {
                 self.set_selected_slot(addr, data.hotbar_slot as usize);
+                if !self.players.get(&addr).is_some_and(|p|
+                    p.inv.selected_slot == data.hotbar_slot as usize)
+                {
+                    return; // a plugin denied the selection
+                }
             }
         }
         match data.action {
@@ -34367,7 +34444,46 @@ impl Game {
         }
     }
 
+    fn hand_identity(p: &Player) -> Option<(usize, i64, i16)> {
+        let stack = p.inv.held_item()?;
+        Some((p.inv.selected_slot, stack.stack_id, stack.numeric_id()))
+    }
+
+    // A draw/eat may outlive its stack through a slot change,
+    // a plugin edit or death. An interruption must never shoot
+    // or consume whatever replaced the original item.
+    fn cancel_timed_use(&mut self, addr: SocketAddr) {
+        let Some((_, _, id)) = self.timed_hand.remove(&addr) else {
+            return;
+        };
+        if let Some(p) = self.players.get_mut(&addr) {
+            let method = if p.bow_draw_tick.take().is_some() {
+                USE_METHOD_SHOOT
+            } else {
+                1 // Eat
+            };
+            p.eating = None;
+            p.send_packet(completed_using_item_packet(id, method));
+        }
+        if self.end_use(addr).is_none() {
+            self.broadcast_pose(addr);
+        }
+    }
+
+    fn check_timed_use(&mut self, addr: SocketAddr) {
+        let Some(hand) = self.timed_hand.get(&addr) else { return };
+        let valid = self.players.get(&addr).is_some_and(|p| {
+            (p.bow_draw_tick.is_some() || p.eating.is_some())
+                && !p.dead && !p.is_spectator()
+                && Self::hand_identity(p).as_ref() == Some(hand)
+        });
+        if !valid {
+            self.cancel_timed_use(addr);
+        }
+    }
+
     fn release_item(&mut self, addr: SocketAddr) {
+        self.check_timed_use(addr);
         // 072-gamemode: mode switch mid-draw/eat cancels use.
         let usable = self.players.get(&addr)
             .map(|p| inventory::gameplay::can_use_item(
@@ -34391,6 +34507,7 @@ impl Game {
             // spectator release sends no cues, as before).
             self.use_pose.remove(&addr);
             self.use_start_tick.remove(&addr);
+            self.timed_hand.remove(&addr);
             return;
         }
         if let Some(player) = self.players.get_mut(&addr) {
@@ -34412,7 +34529,6 @@ impl Game {
             }
             return;
         }
-        self.broadcast_pose(addr);
         if let Some((name, finish)) = eating {
             if self.total_ticks >= finish.saturating_sub(8) {
                 self.complete_eating(addr);
@@ -34428,7 +34544,20 @@ impl Game {
             return;
         }
         if let Some(drawn_since) = bow_draw {
-            self.players.get_mut(&addr).unwrap().bow_draw_tick = None;
+            // Complete locally even on early release, plugin
+            // cancellation or missing ammo. Capture the id before
+            // durability can break the held weapon.
+            let p = self.players.get_mut(&addr).unwrap();
+            p.bow_draw_tick = None;
+            if let Some(stack) = p.inv.held_item().filter(|s|
+                matches!(s.name.as_str(), "minecraft:bow" | "minecraft:crossbow"))
+            {
+                p.send_packet(completed_using_item_packet(
+                    stack.numeric_id(), USE_METHOD_SHOOT));
+            } else {
+                self.end_use(addr);
+                return;
+            }
             let drawn = self.total_ticks.saturating_sub(drawn_since);
             let held = self.players.get(&addr)
                 .and_then(|p| p.held_name()).unwrap_or_default();
@@ -36182,6 +36311,9 @@ impl Game {
             {
                 return;
             }
+        }
+        if old_mode != mode {
+            self.cancel_timed_use(addr);
         }
         // 072-gamemode cleanup: dismount before spectator
         // transition clears riding, close window, fire state.
@@ -42789,6 +42921,7 @@ impl Game {
             {
                 self.tick_block_breaking(*addr);
             }
+            self.check_timed_use(*addr);
             let eating_done = self
                 .players
                 .get(addr)
@@ -42832,7 +42965,17 @@ impl Game {
                         } else {
                             inventory::items::consumable_plan(
                                 &name, 0, false)
-                        }?;
+                        };
+                        let Some(plan) = plan else {
+                            // food_def also supports foods without a
+                            // consumable component. Match the start
+                            // path and keep the loop on its own phase.
+                            let start = *self.use_start_tick.get(addr)?;
+                            let (_, kind, _) = *self.use_pose.get(addr)?;
+                            return crate::animations::use_tick_due(
+                                start, self.total_ticks, finish)
+                                .then_some((kind, runtime, pos, dim, false));
+                        };
                         let remaining =
                             i32::try_from(remaining).ok()?;
                         // Emission cadence and eat/drink kind

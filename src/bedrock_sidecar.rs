@@ -2196,16 +2196,16 @@ mod tests {
         let t = SubstituteTable::parse(BLOCKS_TSV).unwrap();
         assert_eq!(t.new_version, "1.26.70");
         assert_eq!(t.old_version, "1.21.50");
-        // 6206 same-name + 3070 family + 2103 curated downgrade;
+        // 6206 same-name + 224 family + 4949 curated downgrade;
         // 1491 same-name + 3 curated upgrade. Exact-identity states
         // (13668) have no row.
-        assert_eq!(t.downgrade.len(), 6206 + 3070 + 2103);
+        assert_eq!(t.downgrade.len(), 6206 + 224 + 4949);
         assert_eq!(t.upgrade.len(), 1491 + 3);
         assert!(t.placeholder_names.is_empty());
         assert_eq!(t.provenance_counts.get("placeholder"), None);
-        // Curated rows: 2103 downgrade + 3 upgrade (chain ->
+        // Curated rows: 4949 downgrade + 3 upgrade (chain ->
         // iron_chain, the one renamed block).
-        assert_eq!(t.provenance_counts.get("curated"), Some(&(2103 + 3)));
+        assert_eq!(t.provenance_counts.get("curated"), Some(&(4949 + 3)));
         assert_eq!(t.provenance_counts.get("same-name"), Some(&(6206 + 1491)));
     }
 
@@ -2516,6 +2516,8 @@ mod tests {
         assert_eq!(
             got,
             vec![
+                exe.join(".velors/bin").join(format!(
+                    "velors-engine-bedrock{}", std::env::consts::EXE_SUFFIX)),
                 exe.join(&name),
                 // Android name beside the exe (exe dir ==
                 // nativeLibraryDir) is a known route too.
@@ -2526,7 +2528,7 @@ mod tests {
             ]
         );
         // exe dir == cwd collapses duplicates.
-        assert_eq!(sidecar_candidates(Some(cwd), cwd).len(), 3);
+        assert_eq!(sidecar_candidates(Some(cwd), cwd).len(), 4);
         assert_eq!(sidecar_candidates(None, cwd).len(), 2);
     }
 

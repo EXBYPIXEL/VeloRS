@@ -255,6 +255,7 @@ pub mod plugins;
 pub mod raknet;
 pub mod redstone;
 pub mod registry;
+mod resource_pack;
 pub mod server;
 pub mod structures;
 pub mod terrain_splines;

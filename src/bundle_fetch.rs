@@ -1066,7 +1066,7 @@ pub fn ensure_bedrock_registry_data(
         }
         let url = format!(
             "https://raw.githubusercontent.com/\
-             bedrock-bedrock/worldgen/{BEDROCK_WORLDGEN_COMMIT}/{rel}"
+             helix-bedrock/worldgen/{BEDROCK_WORLDGEN_COMMIT}/{rel}"
         );
         let resp = http_agent()
             .get(&url)
@@ -3292,7 +3292,8 @@ mod tests {
         .unwrap();
         std::fs::write(
             resources.join("block-behaviours.json"),
-            "{\"blocks\":[{}],\"states\":[[]],\"fluids\":[\"minecraft:empty\"]}",
+            r#"{"blocks":[{}],"states":[[]],"fluids":["minecraft:empty"],
+            "fluid_state_definitions":{"minecraft:empty":{"default":{"properties":{}}}}}"#,
         )
         .unwrap();
         std::fs::write(
@@ -4304,7 +4305,8 @@ mod tests {
         let gameplay = "{\"states\":[{\"id\":0},{\"id\":1}]}";
         assert!(validate_gameplay_facts(gameplay.as_bytes(), Some(2)).is_ok());
         assert!(validate_gameplay_facts(gameplay.as_bytes(), Some(3)).is_err());
-        let behaviours = "{\"blocks\":[{}],\"states\":[[],[]],\"fluids\":[\"minecraft:empty\"]}";
+        let behaviours = r#"{"blocks":[{}],"states":[[],[]],"fluids":["minecraft:empty"],
+            "fluid_state_definitions":{"minecraft:empty":{"default":{"properties":{}}}}}"#;
         assert!(validate_block_behaviours(behaviours.as_bytes(), Some(2)).is_ok());
         assert!(validate_block_behaviours(behaviours.as_bytes(), Some(1)).is_err());
         // Collision table: garbage is not a table.
